@@ -1,4 +1,24 @@
-# LuLink 0.2.1
+# LuLink 0.3.0
+
+## 先读 · 无线 ADB 模式
+
+两机接入互通的可信 Wi-Fi。在安卓开发者选项打开无线调试，记录主页的连接 IP 与端口。点击使用配对码配对设备，保持弹窗打开。iPhone 选择无线 ADB，输入 IP，在首次配对中填写弹窗的临时端口和 6 位码。配对成功后使用无线调试主页的连接端口连接。两种端口用途不同。更换网络后检查新 IP 和端口，必要时在安卓上重新允许该 Wi-Fi。iOS 保存地址和连接端口，配对码不持久化。
+
+此模式由 iPhone 使用 Android 系统调试权限，独立于 LuLink 直连、无障碍与旧版电脑助手。只在自己的可信网络和设备上使用，ADB 授权范围大于投屏；可在安卓无线调试中移除配对。当前 ADB 核心没有固定服务端证书，请核对 IP 和连接端口。若小米系统限制输入注入，可切回 LuLink 直连和无障碍模式。下方二维码说明只适用于 LuLink 直连。
+
+## 飞书网络通知
+
+安卓 LuLink 保存自定义机器人 Webhook 和可选签名密钥，勾选仅监测网络和端口后启动服务。允许通知，按需使用开机自启。可用发送测试消息确认群组和安全设置。关键词校验可配置 LuLink。停止该服务只停止监测和旧版直连，不会关闭系统 ADB。请只配置可信群组，清除配置可停发。配置由 AndroidKeyStore 保护。
+
+约每三秒检查选中的 Wi-Fi、IPv4、系统调试连接端口及临时配对端口，合并短时间内的连续变化，离线时重试最新稳定状态。消息包含安卓型号、系统版本、电量、屏幕与锁定状态、本机地址和检测到的端口，不含配对码、密钥或截图。系统限制和 mDNS 隔离可能导致未检测到端口，以无线调试页面为准。不推断 iPhone 是否已通过系统 ADB 连接，不收集 Wi-Fi 名称。
+
+## iOS 源码和构建
+
+在 macOS / Xcode 26 上安装 CMake 与 XcodeGen，先运行 bash prepare-ios.sh，再运行 xcodegen generate。脚本按固定提交下载 ADBClient-iOS 的协议核心和原生桥接、BoringSSL 与 scrcpy-server，许可证随 IPA 提供。LuLink 0.3.0 iOS 组合构建使用 GPL-3.0 的 ADBClient-iOS 代码。如向他人分发组合版本，请按 GPL-3.0 提供相应源代码和许可证。本仓库为私有开发用途。
+- https://github.com/lionlggnd/ADBClient-iOS/tree/31057ba6defd0d1a7454503e662f49b05ef21c2a
+- https://github.com/google/boringssl/tree/698c3e8957d90731def1633e5ffe3445385e04d4
+- https://github.com/Genymobile/scrcpy/releases/tag/v5.1
+
 
 面向自有 K100PM（Android 17，已安装 KernelSU 或 Magisk）和 iPhone（iOS 17 以上，支持 VisionKit 实时扫码）。安卓使用 Java 17，compile/target SDK 36。尚无双机测试记录。以安卓端主动开启的会话为边界，开机自启需主动开启，不开放 ADB 或通用命令接口。
 

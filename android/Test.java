@@ -9,6 +9,15 @@ class Test{
   if(ok!=(expected!=null)||!hex.formatHex(b.toByteArray()).equals(ok?expected:""))throw new AssertionError(in);
  }
  public static void main(String[] a)throws Exception{
+  Changes change=new Changes();
+  if(change.take("wifi1:30000",0)||!change.take("wifi1:30000",3000))throw new AssertionError();
+  change.finish("wifi1:30000",true);
+  if(change.take("wifi1:30000",9000)||change.take("wifi2:30000",11000)||!change.take("wifi2:30000",14000))throw new AssertionError();
+  change.finish("wifi2:30000",false);
+  if(change.take("wifi2:30000",20000)||!change.take("wifi2:30000",45000))throw new AssertionError();
+  change.finish("wifi2:30000",true);
+  if(change.take("wifi2:40000",47000)||!change.take("wifi2:40000",50000))throw new AssertionError();
+  System.out.println("network and port change tests passed");
   var bytes=new ByteArrayOutputStream();
   VideoPipe pipe=new VideoPipe(bytes);
   pipe.pulse(7);

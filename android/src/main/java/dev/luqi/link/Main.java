@@ -13,6 +13,7 @@ import com.google.zxing.qrcode.QRCodeWriter;
 public class Main extends Activity {
  final Handler h=new Handler(Looper.getMainLooper());
  ImageView qr;
+ TextView watch;
  TextView state,hint,main,pair,diag,network;
  String last="",previous="";
  boolean show;
@@ -65,11 +66,29 @@ public class Main extends Activity {
    box.setPadding(i.left+dp(20),i.top+dp(26),i.right+dp(20),i.bottom+dp(26));return w;
   });
   label(box,"LuLink",35,ink).setTypeface(Typeface.DEFAULT_BOLD);
-  label(box,"局域网控制   /   安卓端  0.2.1",14,muted).setPadding(0,0,0,dp(24));
+  label(box,"局域网控制   /   安卓端  0.3.0",14,muted).setPadding(0,0,0,dp(24));
   LinearLayout top=block(box,soft);
   state=label(top,"",23,blue);state.setTypeface(Typeface.DEFAULT_BOLD);
   hint=label(top,"",14,muted);hint.setPadding(0,dp(2),0,dp(18));
   main=button(top,"开启控制",Color.WHITE,()->{if(Host.running)stopLink();else startLink();});
+  LinearLayout bot=block(box,card);
+  label(bot,"无线 ADB · 飞书通知",18,ink).setTypeface(Typeface.DEFAULT_BOLD);
+  watch=label(bot,"",14,muted);
+  SharedPreferences cfg=getSharedPreferences("settings",0);
+  Switch only=new Switch(this);only.setText("仅监测网络和端口");only.setTextColor(ink);
+  only.setChecked(cfg.getBoolean("monitorOnly",false));bot.addView(only,-1,dp(48));
+  only.setOnCheckedChangeListener((v,b1)->{
+   cfg.edit().putBoolean("monitorOnly",b1).apply();
+   Toast.makeText(this,"下次启动服务时生效",Toast.LENGTH_SHORT).show();
+  });
+  label(bot,"iPhone 无线 ADB 模式不需要电脑。仅监测模式不会打开 48217。保存后开启服务，网络或端口变化时推送局域网地址、端口、电量和锁屏状态。",13,muted);
+  button(bot,"配置飞书机器人",blue,()->configureBot());
+  button(bot,"发送测试消息",blue,()->{
+   if(!Feishu.prefs(this).contains("data")){configureBot();return;}
+   String msg=NetworkWatch.message(this,NetworkWatch.summary,Host.address.isEmpty()?"未监听":Host.address+":48217","");
+   Feishu.result="正在发送";
+   new Thread(()->Feishu.post(getApplicationContext(),"测试 · "+msg)).start();
+  });
   LinearLayout nearby=block(box,card);
   label(nearby,"连接 iPhone",19,ink).setTypeface(Typeface.DEFAULT_BOLD);
   network=label(nearby,"",14,muted);
@@ -79,7 +98,7 @@ public class Main extends Activity {
   label(nearby,"仅向自己的 iPhone 展示配对码。扫码后请留意本机的 Root 授权提示。",13,muted);
   LinearLayout touch=block(box,card);
   label(touch,"触控兼容模式",18,ink).setTypeface(Typeface.DEFAULT_BOLD);
-  label(touch,"若只能看画面，请在无障碍设置中开启「LuLink 触控」。仅在已认证连接中执行手势和导航，无需读取窗口内容。滑动在抬手后执行。",14,muted);
+  label(touch,"若只能看画面，请在无障碍设置中开启「LuLink 触控」。仅在 LuLink 直连中执行手势和导航，系统无线 ADB 不使用该服务，无需读取窗口内容。滑动在抬手后执行。",14,muted);
   button(touch,"打开无障碍设置  ›",blue,()->startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
   LinearLayout auto=block(box,card);
   SharedPreferences prefs=getSharedPreferences("settings",0);
@@ -90,9 +109,9 @@ public class Main extends Activity {
    if(checked&&Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
     requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},2);
   });
-  label(auto,"首次解锁后等待 Wi-Fi，使用固定加密端口 48217。请在澎湃 OS 中允许自启动和通知。",14,muted);
+  label(auto,"首次解锁后等待 Wi-Fi。系统无线调试需单独开启。请在澎湃 OS 中允许自启动和通知。",14,muted);
   if(prefs.contains("bootError"))label(auto,prefs.getString("bootError",""),13,red);
-  Switch adb=new Switch(this);adb.setText("无线 ADB 辅助启动");adb.setTextSize(16);adb.setTextColor(ink);
+  Switch adb=new Switch(this);adb.setText("旧版电脑 ADB 辅助启动");adb.setTextSize(16);adb.setTextColor(ink);
   adb.setChecked(prefs.getBoolean("adb",false));auto.addView(adb,-1,dp(52));
   adb.setOnCheckedChangeListener((v,checked)->prefs.edit().putBoolean("adb",checked).apply());
   label(auto,"关闭时通过 Root 直连。开启后，下次连接前须在已配对的电脑运行 LuLink-ADB.py。",14,muted);
@@ -104,7 +123,7 @@ public class Main extends Activity {
   label(settings,"连接诊断",18,ink).setTypeface(Typeface.DEFAULT_BOLD);
   diag=label(settings,"",14,muted);diag.setTextIsSelectable(true);
   button(settings,"复制诊断信息",blue,()->{
-   getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("LuLink","LuLink 0.2.1 · "+Build.MODEL+" · Android "+Build.VERSION.RELEASE+"\n"+diag.getText()));
+   getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("LuLink","LuLink 0.3.0 · "+Build.MODEL+" · Android "+Build.VERSION.RELEASE+"\n"+diag.getText()));
    Toast.makeText(this,"已复制，不含配对码",Toast.LENGTH_SHORT).show();
   });
   label(settings,"如果切到后台后画面暂停，请在澎湃 OS 的应用信息中检查省电策略，允许 LuLink 后台运行。",14,muted);
@@ -113,6 +132,24 @@ public class Main extends Activity {
    stopLink();getSharedPreferences("auth",0).edit().clear().commit();
   }).show());
  }
+ void configureBot(){
+  LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(dp(20),0,dp(20),0);
+  EditText hook=new EditText(this),secret=new EditText(this);
+  hook.setHint("飞书自定义机器人 Webhook");secret.setHint("签名密钥（选填）");
+  for(EditText field:new EditText[]{hook,secret}){
+   field.setSingleLine();field.setInputType(129);field.setSaveEnabled(false);field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);l.addView(field);
+  }
+  AlertDialog d=new AlertDialog.Builder(this).setTitle("飞书通知").setMessage("只填写自己信任的群机器人，保存将替换原配置。不会发送配对码或密钥。").setView(l)
+   .setNegativeButton("取消",null).setNeutralButton("清除配置",(x,y)->{Feishu.prefs(this).edit().clear().apply();Feishu.result="";})
+   .setPositiveButton("保存",null).create();
+  d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+  d.show();
+  d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   try{Feishu.save(this,hook.getText().toString().trim(),secret.getText().toString().trim());Feishu.result="已保存";d.dismiss();}
+   catch(IllegalArgumentException ex){hook.setError("请检查 open.feishu.cn 机器人地址");}
+   catch(Exception ex){hook.setError("系统密钥存储不可用");}
+  });
+ }
  public void onResume(){super.onResume();previous="";refresh();}
  public void onPause(){h.removeCallbacksAndMessages(null);show=false;qr.setImageDrawable(null);last="";getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);super.onPause();}
  void refresh(){render();h.postDelayed(this::refresh,400);}
@@ -120,13 +157,14 @@ public class Main extends Activity {
   String s=Host.status,e=Host.error;
   boolean on=Host.running,ready=on&&!Host.code.isEmpty(),busy=s.startsWith("已认证")||s.startsWith("正在控制");
   if(!ready||busy)show=false;
-  String key=s+e+on+ready+show+Host.address+Host.lastIssue+(TouchService.active!=null);
+  String report=NetworkWatch.summary+"\n飞书 · "+(Feishu.prefs(this).contains("data")?"已配置 "+Feishu.result:"未配置");
+  String key=report+s+e+on+ready+show+Host.address+Host.lastIssue+(TouchService.active!=null);
   if(key.equals(previous))return;
-  previous=key;
+  previous=key;watch.setText(report);
   state.setText(ready&&!busy&&!s.startsWith("等待重连")?"等待连接":s);
   state.setTextColor(e.isEmpty()?blue:red);
   hint.setText(!e.isEmpty()?e:busy?s:ready?"在 iPhone 中打开 LuLink 扫码连接":"两台手机请连接同一个可信 Wi-Fi");
-  main.setText(on?"停止控制":e.isEmpty()?"开启控制":"重新尝试");
+  main.setText(on?"停止服务":e.isEmpty()?"开启服务":"重新尝试");
   round(main,on?0xff475a77:0xff006aff);
   network.setText(ready?"Wi-Fi   ·   "+Host.address+" : 48217":"开启控制后可查看配对码");
   pair.setEnabled(ready&&!busy);pair.setAlpha(pair.isEnabled()?1f:0.45f);

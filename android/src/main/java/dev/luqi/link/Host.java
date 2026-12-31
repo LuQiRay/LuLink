@@ -41,6 +41,13 @@ public class Host extends Service {
    if(a.getAddress() instanceof Inet4Address&&a.getAddress().isSiteLocalAddress()&&a.getPrefixLength()>0)return a;
   return null;
  }
+ volatile Network bound;
+ volatile boolean changing;
+ NetworkWatch watcher;
+ void rebind(){
+  changing=true;bound=null;code="";address="";
+  close(listener);close(client);close(local);
+ }
  volatile ServerSocket listener;
  volatile Socket client;
  volatile LocalServerSocket local;
@@ -60,12 +67,19 @@ public class Host extends Service {
   super.onCreate();
   getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("link","控制状态",2));
   error="";running=true;
-  try{update("准备连接…");new Thread(this::serve).start();}
+  try{update("准备连接…");watcher=new NetworkWatch(this);watcher.start();
+   if(getSharedPreferences("settings",0).getBoolean("monitorOnly",false))update("仅监测无线调试 · 不开放直连端口");
+   else new Thread(()->{
+    while(live){
+     changing=false;serve();
+     if(!changing)return;
+    }
+   }).start();}
   catch(Exception e){error="启动前台服务 · "+detail(e);stopSelf();}
  }
  static void close(Closeable c){try{if(c!=null)c.close();}catch(Exception ignored){}}
  public void onDestroy(){
-  live=false;code="";close(listener);close(client);close(local);timer.shutdownNow();address="";status=error.isEmpty()?"已停止":"启动失败";running=false;super.onDestroy();
+  live=false;if(watcher!=null)watcher.close();code="";close(listener);close(client);close(local);timer.shutdownNow();address="";status=error.isEmpty()?"已停止":"启动失败";running=false;super.onDestroy();
  }
  String b64(byte[] v){return Base64.getEncoder().encodeToString(v);}
  void serve(){
@@ -101,10 +115,10 @@ public class Host extends Service {
     ss.setReuseAddress(true);
     ss.bind(new InetSocketAddress(ip,48217),3);
     address=addr;
-    listener=ss;if(!live)return;
+    listener=ss;if(!live)return;bound=net;
     code="L1|"+addr+"|"+b64(MessageDigest.getInstance("SHA-256").digest(id.cert.getEncoded()))+"|"+b64(secret);
     update("等待 iPhone · "+addr);
-    while(live){
+    while(live&&!ss.isClosed()){
      stage="接收连接";
      try(SSLSocket s=(SSLSocket)ss.accept()){
       client=s;if(!live)return;
@@ -142,12 +156,12 @@ public class Host extends Service {
        if(lock.isHeld())lock.release();
        if(wifiLock!=null&&wifiLock.isHeld())wifiLock.release();
       }
-     }catch(NoRouteToHostException e){stage="检查 Wi-Fi";throw e;}
-     catch(Exception e){if(live){lastIssue=stage+" · "+detail(e);update("等待重连 · "+stage);}}
+     }catch(NoRouteToHostException e){stage="检查 Wi-Fi";rebind();return;}
+     catch(Exception e){if(live&&!changing){lastIssue=stage+" · "+detail(e);update("等待重连 · "+stage);}}
     }
    }
   }catch(Exception e){
-   if(live){error=stage+" · "+detail(e);code="";stopSelf();}
+   if(live&&!changing){error=stage+" · "+detail(e);code="";stopSelf();}
   }
  }
  LocalSocket accept(LocalServerSocket server,Credentials first)throws IOException{

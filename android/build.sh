@@ -12,7 +12,7 @@ echo "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739  $src/src
 unzip -oq aapt.zip aapt2
 chmod +x aapt2
 mkdir -p out
-java -jar ecj.jar -17 -proc:none -d . "$src/Test.java" "$src/src/main/java/dev/luqi/link/Controls.java" "$src/src/main/java/dev/luqi/link/Peer.java" "$src/src/main/java/dev/luqi/link/VideoPipe.java"
+java -jar ecj.jar -17 -proc:none -d . "$src/Test.java" "$src/src/main/java/dev/luqi/link/Controls.java" "$src/src/main/java/dev/luqi/link/Peer.java" "$src/src/main/java/dev/luqi/link/VideoPipe.java" "$src/src/main/java/dev/luqi/link/Changes.java"
 java -cp . dev.luqi.link.Test
 cp android.jar sdk.jar
 zip -qd sdk.jar "java/*" "javax/*" "org/w3c/*" "org/xml/*" "org/ietf/*"
@@ -25,5 +25,5 @@ zip -q base.apk classes.dex
 test -e debug.p12 || keytool -genkeypair -keystore debug.p12 -alias dev -storepass android -keyalg RSA -validity 3650 -dname CN=LuLink
 java -jar ecj.jar -17 -proc:none -cp sign.jar -d . "$src/Sign.java"
 java -cp .:sign.jar Sign
-test -s LuLink-0.2.1.apk
-./aapt2 dump badging LuLink-0.2.1.apk | sed -n "1,10p"
+test -s LuLink-0.3.0.apk
+./aapt2 dump badging LuLink-0.3.0.apk | sed -n "1,10p"
