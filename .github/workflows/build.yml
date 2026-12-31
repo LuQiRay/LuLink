@@ -15,7 +15,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: LuLink-Android
-          path: android/build/LuLink-0.1.0.apk
+          path: android/build/LuLink-0.1.1.apk
   ios:
     runs-on: macos-15
     steps:

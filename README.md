@@ -1,10 +1,10 @@
-# LuLink 0.1.0 · 双端实验版
+# LuLink Android 0.1.1 · iOS 0.1.0 · 双端实验版
 
 面向自有 K100PM（Android 17，已安装 KernelSU 或 Magisk）和 iPhone（iOS 17 以上，支持 VisionKit 实时扫码）。安卓使用 Java 17，compile/target SDK 36。尚无双机测试记录。以安卓端主动开启的会话为边界，无开机自启，不开放 ADB 或通用命令接口。
 
 ## 连接
 
-1. 在可信、设备间互通的 Wi-Fi 下使用。安卓端安装 APK，点「开启局域网控制」，允许通知后再点一次。提示等待 iPhone 后点「显示或隐藏配对码」。
+1. 在可信、设备间互通的 Wi-Fi 下使用。安卓端安装 APK，点「开启局域网控制」，允许通知后自动继续。提示等待 iPhone 后点「显示或隐藏配对码」。
 2. 在 iPhone 上打开签名后的应用，选流畅或高清，扫码，允许相机和本地网络访问。安卓首次出现 Root 请求时核对应用并授权。等待上限约 40 秒。请勿拍摄、转发二维码。
 3. 安卓画面出现后试用主页、滑动、旋转和返回。底部太阳菜单可关闭或点亮实体屏幕。先在手边测试亮屏恢复，异常时使用实体电源键。受保护页面可能黑屏。断线时程序尝试点亮屏幕，无法保证异常退出时恢复。系统锁屏仍需正常验证。
 4. iPhone 进入后台主动断开。安卓服务仍运行时，在同一 IP 上点「连接设备」即可复用凭据。网络意外断开最多重试两次。安卓通知可停止服务，重启手机后需手动开启。
@@ -29,3 +29,7 @@
 - Genymobile scrcpy-server 5.1 原版 https://github.com/Genymobile/scrcpy/releases/tag/v5.1 ，构建时下载并校验，保存到 android/src/main/assets/server.jar。
 - ZXing Core 3.5.3 https://github.com/zxing/zxing ，构建时下载用于二维码生成。
 - 两者均使用 Apache License 2.0，见 LICENSE-Apache-2.0。
+
+## Android 0.1.1
+
+启动失败时自动退出前台服务，可直接重试。支持默认网络非 Wi-Fi 时查找可用的物理 Wi-Fi。证书直接使用 AndroidKeyStore 密钥，EC 初始化失败时尝试 RSA。若仍未出现二维码，复制「连接诊断」并反馈，不要发送配对码。安卓端仅调整界面和启动过程，沿用原 iOS 0.1.0 协议。未在澎湃 OS 真机验证。

@@ -3,18 +3,43 @@ import android.app.*;
 import android.content.*;
 import android.net.*;
 import android.os.IBinder;
-import android.security.keystore.*;
+
 import java.io.*;
 import java.net.*;
 import java.security.*;
 import java.util.*;
-import javax.net.ssl.*;
+
 import java.nio.file.Files;
 import java.util.concurrent.*;
 
 public class Host extends Service {
  static volatile String status="尚未开启",code="";
+ static volatile String error="",address="";
+ static volatile boolean running;
  volatile boolean live=true;
+ String stage;
+ static String detail(Throwable e){
+  StringBuilder b=new StringBuilder();
+  for(int i=0;e!=null&&i<3;i++,e=e.getCause()){
+   if(i>0)b.append(" → ");
+   b.append(e.getClass().getSimpleName());
+   if(e.getMessage()!=null)b.append(" · ").append(e.getMessage());
+  }
+  return b.toString();
+ }
+ void step(String s){stage=s;update("正在"+s);}
+ static boolean wifi(ConnectivityManager cm, Network net){
+  if(net==null)return false;
+  NetworkCapabilities c=cm.getNetworkCapabilities(net);
+  return c!=null&&c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)&&!c.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+ }
+ static LinkAddress addressOf(ConnectivityManager cm,Network net){
+  if(!wifi(cm,net))return null;
+  LinkProperties props=cm.getLinkProperties(net);
+  if(props!=null)for(LinkAddress a:props.getLinkAddresses())
+   if(a.getAddress() instanceof Inet4Address&&a.getAddress().isSiteLocalAddress()&&a.getPrefixLength()>0)return a;
+  return null;
+ }
  volatile ServerSocket listener;
  volatile Socket client;
  volatile LocalServerSocket local;
@@ -33,46 +58,52 @@ public class Host extends Service {
  public void onCreate(){
   super.onCreate();
   getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("link","控制状态",2));
-  update("准备连接…");new Thread(this::serve).start();
+  error="";running=true;
+  try{update("准备连接…");new Thread(this::serve).start();}
+  catch(Exception e){error="启动前台服务 · "+detail(e);stopSelf();}
  }
  static void close(Closeable c){try{if(c!=null)c.close();}catch(Exception ignored){}}
  public void onDestroy(){
-  live=false;code="";close(listener);close(client);close(local);timer.shutdownNow();status="已停止";super.onDestroy();
+  live=false;code="";close(listener);close(client);close(local);timer.shutdownNow();address="";status=error.isEmpty()?"已停止":"启动失败";running=false;super.onDestroy();
  }
  String b64(byte[] v){return Base64.getEncoder().encodeToString(v);}
  void serve(){
   try{
+   step("查找 Wi-Fi");
    ConnectivityManager cm=getSystemService(ConnectivityManager.class);
    Network net=cm.getActiveNetwork();
-   if(net==null||!cm.getNetworkCapabilities(net).hasTransport(NetworkCapabilities.TRANSPORT_WIFI))throw new IOException("请连接 Wi-Fi");
-   LinkAddress lan=null;
-   for(LinkAddress a:cm.getLinkProperties(net).getLinkAddresses())
-    if(a.getAddress() instanceof Inet4Address && a.getAddress().isSiteLocalAddress())lan=a;
-   if(lan==null)throw new IOException("需要私有 IPv4 地址");
+   LinkAddress lan=addressOf(cm,net);
+   if(lan==null){
+    for(Network n:cm.getAllNetworks()){
+     LinkAddress found=addressOf(cm,n);
+     if(found!=null){net=n;lan=found;break;}
+    }
+   }
+   if(lan==null)throw new IOException("请连接分配了私有 IPv4 的 Wi-Fi，检查应用联网权限");
    InetAddress ip=lan.getAddress();
    int prefix=lan.getPrefixLength();
-   KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
-   if(!ks.containsAlias("link")){
-    KeyPairGenerator gen=KeyPairGenerator.getInstance("EC","AndroidKeyStore");
-    gen.initialize(new KeyGenParameterSpec.Builder("link",KeyProperties.PURPOSE_SIGN|KeyProperties.PURPOSE_VERIFY)
-     .setDigests("SHA-256","SHA-384","SHA-512").build());gen.generateKeyPair();
-   }
-   KeyManagerFactory km=KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());km.init(ks,null);
-   SSLContext ctx=SSLContext.getInstance("TLS");ctx.init(km.getKeyManagers(),null,null);
+   step("加载设备证书");
+   Identity id=Identity.open();
+   step("读取配对密钥");
    SharedPreferences p=getSharedPreferences("auth",0);
    byte[] secret=new byte[32];
    if(!p.contains("key")){rng.nextBytes(secret);p.edit().putString("key",b64(secret)).commit();}
    else secret=Base64.getDecoder().decode(p.getString("key",""));
    String addr=ip.getHostAddress();
-   try(ServerSocket ss=ctx.getServerSocketFactory().createServerSocket(48217,3,ip)){
+   step("监听端口 48217");
+   try(ServerSocket ss=id.context.getServerSocketFactory().createServerSocket()){
+    ss.setReuseAddress(true);
+    ss.bind(new InetSocketAddress(ip,48217),3);
+    address=addr;
     listener=ss;if(!live)return;
-    code="L1|"+addr+"|"+b64(MessageDigest.getInstance("SHA-256").digest(ks.getCertificate("link").getEncoded()))+"|"+b64(secret);
+    code="L1|"+addr+"|"+b64(MessageDigest.getInstance("SHA-256").digest(id.cert.getEncoded()))+"|"+b64(secret);
     update("等待 iPhone · "+addr);
     while(live){
      try(Socket s=ss.accept()){
       client=s;if(!live)return;
       byte[] peer=s.getInetAddress().getAddress(),self=ip.getAddress();
-      if(peer.length!=4||!net.equals(cm.getActiveNetwork()))continue;
+      if(!lan.equals(addressOf(cm,net)))throw new NoRouteToHostException("Wi-Fi 已变化，请重启控制");
+      if(peer.length!=4)continue;
       boolean ok=true;
       for(int j=0;j<prefix;j++)if(((peer[j/8]^self[j/8])&(128>>(j%8)))!=0)ok=false;
       if(!ok)continue;
@@ -83,10 +114,13 @@ public class Host extends Service {
       int quality=in.readUnsignedByte();
       s.setSoTimeout(18000);update("已认证 · 等待 Root 服务");
       relay(s,in,quality);
-     }catch(Exception e){update("等待重连 · "+e.getClass().getSimpleName());}
+     }catch(NoRouteToHostException e){stage="检查 Wi-Fi";throw e;}
+     catch(Exception e){if(live)update("等待重连 · "+detail(e));}
     }
    }
-  }catch(Exception e){update("启动失败，请停止后重试 · "+e.getMessage());}
+  }catch(Exception e){
+   if(live){error=stage+" · "+detail(e);code="";stopSelf();}
+  }
  }
  LocalSocket accept(LocalServerSocket server)throws IOException{
   LocalSocket s=server.accept();
