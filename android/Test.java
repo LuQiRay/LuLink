@@ -9,6 +9,15 @@ class Test{
   if(ok!=(expected!=null)||!hex.formatHex(b.toByteArray()).equals(ok?expected:""))throw new AssertionError(in);
  }
  public static void main(String[] a)throws Exception{
+  var bytes=new ByteArrayOutputStream();
+  VideoPipe pipe=new VideoPipe(bytes);
+  pipe.pulse(7);
+  String frames="68323634"+"800000000000043800000780"+"400000000000000000000002aabb"+"200000000000000100000001cc";
+  try{pipe.pump(new ByteArrayInputStream(HexFormat.of().parseHex(frames)));throw new AssertionError();}
+  catch(EOFException expected){}
+  pipe.pulse(5);
+  if(!HexFormat.of().formatHex(bytes.toByteArray()).equals(frames+"4c554c4b0000000500000001"))throw new AssertionError();
+  System.out.println("session, config, frame and heartbeat passed");
   test("0a00","0a00");test("0a01","0a01");test("ff","");
   test("0003","00000000000300000000000000000001000000030000000000000000");
   test("02000001000204380780","0200fffffffffffffffe000000010000000204380780ffff0000000000000000");

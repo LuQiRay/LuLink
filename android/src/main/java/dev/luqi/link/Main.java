@@ -65,7 +65,7 @@ public class Main extends Activity {
    box.setPadding(i.left+dp(20),i.top+dp(26),i.right+dp(20),i.bottom+dp(26));return w;
   });
   label(box,"LuLink",35,ink).setTypeface(Typeface.DEFAULT_BOLD);
-  label(box,"局域网控制   /   安卓端  0.2.0",14,muted).setPadding(0,0,0,dp(24));
+  label(box,"局域网控制   /   安卓端  0.2.1",14,muted).setPadding(0,0,0,dp(24));
   LinearLayout top=block(box,soft);
   state=label(top,"",23,blue);state.setTypeface(Typeface.DEFAULT_BOLD);
   hint=label(top,"",14,muted);hint.setPadding(0,dp(2),0,dp(18));
@@ -104,9 +104,10 @@ public class Main extends Activity {
   label(settings,"连接诊断",18,ink).setTypeface(Typeface.DEFAULT_BOLD);
   diag=label(settings,"",14,muted);diag.setTextIsSelectable(true);
   button(settings,"复制诊断信息",blue,()->{
-   getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("LuLink","LuLink 0.2.0 · "+Build.MODEL+" · Android "+Build.VERSION.RELEASE+"\n"+diag.getText()));
+   getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("LuLink","LuLink 0.2.1 · "+Build.MODEL+" · Android "+Build.VERSION.RELEASE+"\n"+diag.getText()));
    Toast.makeText(this,"已复制，不含配对码",Toast.LENGTH_SHORT).show();
   });
+  label(settings,"如果切到后台后画面暂停，请在澎湃 OS 的应用信息中检查省电策略，允许 LuLink 后台运行。",14,muted);
   button(settings,"应用信息与权限  ›",ink,()->startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName()))));
   button(settings,"撤销全部配对",red,()->new AlertDialog.Builder(this).setTitle("撤销全部配对？").setMessage("将停止控制，所有设备都需要重新扫码。").setNegativeButton("取消",null).setPositiveButton("撤销",(d,w)->{
    stopLink();getSharedPreferences("auth",0).edit().clear().commit();

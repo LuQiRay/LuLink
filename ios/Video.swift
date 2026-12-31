@@ -23,9 +23,19 @@ final class Video {
     var format: CMVideoFormatDescription?
     var sps = Data(), pps = Data()
     var tick: Int64 = 0
-    func reset() {
+    var decoderFault = false
+    var stalledSince: TimeInterval?
+    func needsRecovery(_ now: TimeInterval) -> Bool {
+        if decoderFault || layer.status == .failed || layer.requiresFlushToResumeDecoding { return true }
+        if layer.isReadyForMoreMediaData { stalledSince = nil }
+        else if stalledSince == nil { stalledSince = now }
+        return now - (stalledSince ?? now) > 2
+    }
+    func reset(keepImage: Bool = false) {
+        stalledSince = nil
+        decoderFault = false
         tick = 0
-        layer.flushAndRemoveImage()
+        if keepImage { layer.flush() } else { layer.flushAndRemoveImage() }
         format = nil
         sps = Data()
         pps = Data()
@@ -85,7 +95,7 @@ final class Video {
             let dict = unsafeBitCast(CFArrayGetValueAtIndex(a,0), to: CFMutableDictionary.self)
             CFDictionarySetValue(dict, Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
         }
-        if layer.status == .failed { layer.flush() }
+        if layer.status == .failed || layer.requiresFlushToResumeDecoding { decoderFault = true; return }
         layer.enqueue(sample)
     }
 }

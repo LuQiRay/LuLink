@@ -112,7 +112,7 @@ struct Home: View {
                     Text("目标 \(link.rates[link.profile]) FPS · 长边 \(link.profile == 0 ? 1280 : 1920) px · \(link.bitrate[link.profile]) Mbps")
                         .font(.footnote).foregroundStyle(.secondary)
                 }.padding(20).liquid(26)
-                Label("仅在同一 Wi-Fi 下连接。首次使用 0.2.0 请重新扫码。",systemImage:"lock.shield")
+                Label("仅在同一 Wi-Fi 下连接。请配合安卓 0.2.1 使用。",systemImage:"lock.shield")
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal,6)
             }.padding(22)
         }.background { background }
@@ -130,6 +130,9 @@ struct Home: View {
                         Spacer()
                         Button("唤醒",systemImage:"sunrise") { link.wake() }
                     }.font(.caption).padding(.horizontal,18).foregroundStyle(.white)
+                    if !link.health.isEmpty {
+                        Text(link.health).font(.caption).foregroundStyle(.yellow)
+                    }
                     GeometryReader { g in
                         let scale = min(g.size.width/link.size.width,g.size.height/link.size.height)
                         let box = CGSize(width:link.size.width*scale,height:link.size.height*scale)
@@ -149,7 +152,9 @@ struct Home: View {
                             Text(link.message)
                             Button("关闭安卓实体屏") { link.send(Data([10,0])) }
                             Button("点亮并唤醒安卓") { link.wake() }
-                            Button("重新请求画面") { link.send(Data([17])) }
+                            Text("安卓已发送 \(link.lastCount) 帧")
+                            Button("重新请求画面") { link.recoverVideo() }
+                            Button("重新连接") { link.connect() }
                         } label: { Image(systemName:"sun.max") }
                         Button { link.stop() } label: { Image(systemName:"xmark.circle.fill").foregroundStyle(.red) }.accessibilityLabel("断开")
                     }.font(.title2).padding(.horizontal,20).padding(.vertical,14).liquid(36).foregroundStyle(.white)

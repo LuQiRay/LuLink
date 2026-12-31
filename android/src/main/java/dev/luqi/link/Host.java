@@ -122,13 +122,26 @@ public class Host extends Service {
       byte[] key=new byte[32];in.readFully(key);
       if(!MessageDigest.isEqual(key,secret)||!live)throw new IOException("请重新扫码");
       int quality=in.readUnsignedByte();
+      boolean monitor=(quality&128)!=0;
+      quality &= 127;
+      s.setKeepAlive(true);
       s.setSoTimeout(18000);update("已认证 · 等待 Root 服务");
       stage="启动投屏";
       if(quality>6)throw new IOException("未知画质");
       if(quality>=2)s.getOutputStream().write(new byte[]{65,85,84,72});
       android.os.PowerManager.WakeLock lock=getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,"LuLink:Session");
       lock.acquire();
-      try{relay(s,in,quality);}finally{if(lock.isHeld())lock.release();}
+      android.net.wifi.WifiManager.WifiLock wifiLock=null;
+      try{
+       try{
+        wifiLock=getSystemService(android.net.wifi.WifiManager.class).createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF,"LuLink:Stream");
+        wifiLock.acquire();
+       }catch(RuntimeException ignored){}
+       relay(s,in,quality,monitor);
+      }finally{
+       if(lock.isHeld())lock.release();
+       if(wifiLock!=null&&wifiLock.isHeld())wifiLock.release();
+      }
      }catch(NoRouteToHostException e){stage="检查 Wi-Fi";throw e;}
      catch(Exception e){if(live){lastIssue=stage+" · "+detail(e);update("等待重连 · "+stage);}}
     }
@@ -147,7 +160,7 @@ public class Host extends Service {
    return socket;
   }catch(IOException|RuntimeException e){close(socket);throw e;}
  }
- void relay(Socket s,DataInputStream in,int q)throws Exception{
+ void relay(Socket s,DataInputStream in,int q,boolean monitor)throws Exception{
   String id=String.format(Locale.ROOT,"%08x",rng.nextInt()&0x7fffffff);
   File jar=new File(getFilesDir(),"server.jar");
   Files.deleteIfExists(jar.toPath());
@@ -191,10 +204,9 @@ public class Host extends Service {
    stage="连接本机投屏服务";
    try(LocalSocket video=accept(server,null);LocalSocket control=accept(server,video.getPeerCredentials())){
     limit.cancel(false);stage="视频传输";update("正在控制 · "+s.getInetAddress().getHostAddress());
+    VideoPipe pipe=new VideoPipe(new BufferedOutputStream(s.getOutputStream(),32768));
     new Thread(()->{
-     try{byte[] buf=new byte[32768];int n;InputStream v=video.getInputStream();OutputStream out=s.getOutputStream();
-      while((n=v.read(buf))>0)out.write(buf,0,n);
-     problem.compareAndSet("","视频流已结束");
+     try{pipe.pump(video.getInputStream());
      }catch(IOException ex){problem.compareAndSet("","视频转发 · "+detail(ex));}finally{close(s);}
     }).start();
     DataOutputStream d=new DataOutputStream(new BufferedOutputStream(control.getOutputStream()));
@@ -211,6 +223,13 @@ public class Host extends Service {
     try{
      while(live){
       int op=in.readUnsignedByte();
+      if(op==255&&monitor){
+       int flags=getSystemService(android.os.PowerManager.class).isInteractive()?1:0;
+       if(getSystemService(KeyguardManager.class).isKeyguardLocked())flags|=2;
+       if(TouchService.active!=null)flags|=4;
+       pipe.pulse(flags);
+       continue;
+      }
       synchronized(d){
        if(!Controls.handle(op,in,d,TouchService.active))break;
        d.flush();

@@ -37,7 +37,42 @@ final class Link: ObservableObject {
     let bitrate = ["3.5","8","16","20","26"]
     @Published var profile = 1
     @Published var received = 0
+    @Published var health = ""
+    var lastFrame = 0.0
+    var lastPulse = 0.0
+    var began = 0.0
+    var lastInput = 0.0
+    var repair = 0.0
+    var sleeping = false
+    var lastCount: UInt32 = 0
     var frames = 0
+    func recoverVideo() {
+        guard conn != nil else { return }
+        repair = ProcessInfo.processInfo.systemUptime
+        health = "正在刷新画面"
+        video.reset(keepImage:true)
+        send(Data([17]))
+    }
+    func checkStream(_ now: Double) {
+        guard let c = conn, began > 0 else { return }
+        if now-lastPulse > 10 {
+            fail(c,"安卓后台心跳超时")
+            return
+        }
+        if sleeping { health = "安卓息屏或已锁定"; return }
+        if repair > 0 {
+            if now-repair > 6 { fail(c,"刷新画面超时") }
+            return
+        }
+        let idle = now-lastFrame
+        let blocked = video.needsRecovery(now)
+        if blocked || idle > 9 || (lastInput > lastFrame && idle > 3 && now-lastInput > 0.6) {
+            recoverVideo()
+        } else if now-lastPulse > 5 { health = "等待安卓响应" }
+        else if idle > 2 { health = "等待画面变化" }
+        else { health = "" }
+        if now-began > 30 && idle < 2 { retries = 0 }
+    }
     var meter: Timer?
     var sampleTime = ProcessInfo.processInfo.systemUptime
     func wake() {
@@ -73,6 +108,12 @@ final class Link: ObservableObject {
         epoch += 1
         timer?.invalidate()
         meter?.invalidate()
+        health = ""
+        sleeping = false
+        began = 0
+        repair = 0
+        lastInput = 0
+        lastCount = 0
         received = 0
         frames = 0
         conn?.cancel()
@@ -125,7 +166,7 @@ final class Link: ObservableObject {
             case .ready:
                 self.phase = "配对验证"
                 self.message = "已建立加密连接，正在验证配对"
-                self.send(p.key + Data([UInt8(self.profile+2)]))
+                self.send(p.key + Data([UInt8(self.profile+2) | 0x80]))
                 self.sampleTime = ProcessInfo.processInfo.systemUptime
                 self.meter = Timer.scheduledTimer(withTimeInterval:1,repeats:true) { [weak self] _ in
                     guard let self else { return }
@@ -133,8 +174,11 @@ final class Link: ObservableObject {
                     self.received = Int((Double(self.frames)/max(0.1,now-self.sampleTime)).rounded())
                     self.frames = 0
                     self.sampleTime = now
+                    self.checkStream(now)
                 }
-                self.timer = Timer.scheduledTimer(withTimeInterval:5,repeats:true) { [weak self] _ in self?.send(Data([255])) }
+                let beat = Timer(timeInterval:2,repeats:true) { [weak self] _ in self?.send(Data([255])) }
+                self.timer = beat
+                RunLoop.main.add(beat,forMode:.common)
                 self.header(c)
             case .waiting(let e): self.message = "等待局域网 · " + e.localizedDescription
             case .failed(let e):
@@ -154,6 +198,9 @@ final class Link: ObservableObject {
                 message = "配对成功，等待安卓端启动投屏"
                 self.header(c)
             } else if header == Data("h264".utf8) {
+                began = ProcessInfo.processInfo.systemUptime
+                lastPulse = began
+                lastFrame = began
                 phase = "接收视频"
                 message = "正在接收首帧"
                 next(c)
@@ -162,6 +209,7 @@ final class Link: ObservableObject {
     }
     func send(_ d: Data) {
         guard let c = conn else { return }
+        if d.first == 2 || d.first == 0 { lastInput = ProcessInfo.processInfo.systemUptime }
         c.send(content:d,completion:.contentProcessed { [weak self,weak c] err in
             if let c, err != nil { self?.fail(c) }
         })
@@ -170,7 +218,7 @@ final class Link: ObservableObject {
         receive(c,n,Data(),body)
     }
     private func receive(_ c: NWConnection,_ n: Int,_ partial: Data,_ body: @escaping (Data)->Void) {
-        c.receive(minimumIncompleteLength:1,maximumLength:n-partial.count) { [weak self] d,_,end,error in
+        c.receive(minimumIncompleteLength:min(16384,n-partial.count),maximumLength:n-partial.count) { [weak self] d,_,end,error in
             guard let self, c === self.conn else { return }
             var buffer = partial
             if let d { buffer.append(d) }
@@ -183,17 +231,30 @@ final class Link: ObservableObject {
     func next(_ c: NWConnection) {
         read(c,12) { [self] h in
             let n = h.suffix(4).reduce(0) { $0*256+Int($1) }
-            if h.first! & 128 != 0 {
+            if h.starts(with:[0x4c,0x55,0x4c,0x4b]) {
+                lastPulse = ProcessInfo.processInfo.systemUptime
+                let flags = h[h.startIndex+7]
+                let prior = sleeping
+                sleeping = flags & 1 == 0 || flags & 2 != 0
+                lastCount = UInt32(n)
+                if sleeping { repair = 0 }
+                else if prior { lastFrame = lastPulse; health = "" }
+                next(c)
+            } else if h.first! & 128 != 0 {
                 let w = h.dropFirst(4).prefix(4).reduce(0) { $0*256+Int($1) }
                 guard (1...4096).contains(w), (1...4096).contains(n) else { fail(c); return }
-                video.reset()
+                video.reset(keepImage:true)
                 size = CGSize(width:w,height:n)
                 message = "\(w) × \(n)"
                 next(c)
             } else if (1...8388608).contains(n) {
                 let stamp = h.prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
                 read(c,n) { [self] data in
-                    if stamp & (1 << 62) == 0 { frames += 1 }
+                    if stamp & (1 << 62) == 0 {
+                        frames += 1
+                        lastFrame = ProcessInfo.processInfo.systemUptime
+                        repair = 0
+                    }
                     video.frame(data, pts:Int64(stamp & ((1 << 61)-1)))
                     next(c)
                 }
