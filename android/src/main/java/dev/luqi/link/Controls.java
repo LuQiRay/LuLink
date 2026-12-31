@@ -11,6 +11,18 @@ final class Controls {
  static boolean forward(DataInputStream in,DataOutputStream d,Input input)throws IOException{
       return handle(in.readUnsignedByte(),in,d,input);
  }
+ static boolean accessible(int op,DataInputStream in,Input input)throws IOException{
+  if(input==null)return false;
+  if(op==0){
+   int key=in.readUnsignedByte();
+   if(key!=3&&key!=4&&key!=187)return false;
+   input.key(key);return true;
+  }
+  if(op!=2)return false;
+  int a=in.readUnsignedByte(),x=in.readUnsignedShort(),y=in.readUnsignedShort(),w=in.readUnsignedShort(),h=in.readUnsignedShort();
+  if(a>2||x>=w||y>=h||w>4096||h>4096)return false;
+  input.touch(a,x,y,w,h);return true;
+ }
  static String preset(int q){
     int[] rates={30,60,30,60,120,144,185};
     int[] bits={3500,8000,3500,8000,16000,20000,26000};

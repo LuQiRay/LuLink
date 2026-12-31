@@ -66,7 +66,7 @@ public class Main extends Activity {
    box.setPadding(i.left+dp(20),i.top+dp(26),i.right+dp(20),i.bottom+dp(26));return w;
   });
   label(box,"LuLink",35,ink).setTypeface(Typeface.DEFAULT_BOLD);
-  label(box,"局域网控制   /   安卓端  0.3.0",14,muted).setPadding(0,0,0,dp(24));
+  label(box,"局域网控制   /   安卓端  0.3.1",14,muted).setPadding(0,0,0,dp(24));
   LinearLayout top=block(box,soft);
   state=label(top,"",23,blue);state.setTypeface(Typeface.DEFAULT_BOLD);
   hint=label(top,"",14,muted);hint.setPadding(0,dp(2),0,dp(18));
@@ -98,7 +98,7 @@ public class Main extends Activity {
   label(nearby,"仅向自己的 iPhone 展示配对码。扫码后请留意本机的 Root 授权提示。",13,muted);
   LinearLayout touch=block(box,card);
   label(touch,"触控兼容模式",18,ink).setTypeface(Typeface.DEFAULT_BOLD);
-  label(touch,"若只能看画面，请在无障碍设置中开启「LuLink 触控」。仅在 LuLink 直连中执行手势和导航，系统无线 ADB 不使用该服务，无需读取窗口内容。滑动在抬手后执行。",14,muted);
+  label(touch,"若只能看画面，请在无障碍设置中开启「LuLink 触控」。ADB 兼容触控需关闭「仅监测网络和端口」，重启服务后在 iPhone 扫描本机 LuLink 配对码。无需读取窗口内容。滑动在抬手后执行。",14,muted);
   button(touch,"打开无障碍设置  ›",blue,()->startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
   LinearLayout auto=block(box,card);
   SharedPreferences prefs=getSharedPreferences("settings",0);
@@ -123,7 +123,7 @@ public class Main extends Activity {
   label(settings,"连接诊断",18,ink).setTypeface(Typeface.DEFAULT_BOLD);
   diag=label(settings,"",14,muted);diag.setTextIsSelectable(true);
   button(settings,"复制诊断信息",blue,()->{
-   getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("LuLink","LuLink 0.3.0 · "+Build.MODEL+" · Android "+Build.VERSION.RELEASE+"\n"+diag.getText()));
+   getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("LuLink","LuLink 0.3.1 · "+Build.MODEL+" · Android "+Build.VERSION.RELEASE+"\n"+diag.getText()));
    Toast.makeText(this,"已复制，不含配对码",Toast.LENGTH_SHORT).show();
   });
   label(settings,"如果切到后台后画面暂停，请在澎湃 OS 的应用信息中检查省电策略，允许 LuLink 后台运行。",14,muted);

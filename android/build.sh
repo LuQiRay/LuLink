@@ -25,5 +25,5 @@ zip -q base.apk classes.dex
 test -e debug.p12 || keytool -genkeypair -keystore debug.p12 -alias dev -storepass android -keyalg RSA -validity 3650 -dname CN=LuLink
 java -jar ecj.jar -17 -proc:none -cp sign.jar -d . "$src/Sign.java"
 java -cp .:sign.jar Sign
-test -s LuLink-0.3.0.apk
-./aapt2 dump badging LuLink-0.3.0.apk | sed -n "1,10p"
+test -s LuLink-0.3.1.apk
+./aapt2 dump badging LuLink-0.3.1.apk | sed -n "1,10p"

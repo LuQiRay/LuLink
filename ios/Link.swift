@@ -95,7 +95,7 @@ final class Link: ObservableObject {
         SecItemDelete(Pair.query as CFDictionary)
         pair = nil
     }
-    func scan(_ raw: String) {
+    func scan(_ raw: String, forADB: Bool = false) {
         guard let p = Pair(raw) else { message = "无效的 LuLink 配对码"; return }
         forget()
         var q = Pair.query
@@ -103,9 +103,17 @@ final class Link: ObservableObject {
         q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         guard SecItemAdd(q as CFDictionary,nil) == errSecSuccess else { message = "钥匙串保存失败"; return }
         pair = p
-        connect()
+        if forADB {
+            compatibility = true
+            UserDefaults.standard.set(p.host,forKey:"address")
+            message = "兼容触控已配对，请确认无线调试连接端口"
+        } else { connect() }
     }
     func stop() {
+        auxBeat?.invalidate()
+        aux?.cancel()
+        aux = nil
+        assisted = false
         adb?.stop(); adb = nil
         epoch += 1
         timer?.invalidate()
@@ -137,18 +145,71 @@ final class Link: ObservableObject {
             if self?.epoch == e { self?.connect(retry:true) }
         }
     }
-    func connect(retry: Bool = false) {
-        guard let p = pair else { return }
+    @Published var compatibility = UserDefaults.standard.bool(forKey:"touchBridge") {
+        didSet { UserDefaults.standard.set(compatibility,forKey:"touchBridge") }
+    }
+    @Published var assisted = false
+    private var aux: NWConnection?
+    private var auxBeat: Timer?
+    func startADB(_ host:String, _ port:Int) {
+        guard compatibility else {wireless(host,port);return}
+        guard let p = pair else {message = "请扫描安卓 LuLink 配对码";return}
+        guard host == p.host else {message = "配对码与 ADB 地址不同，请扫描同一台手机的 LuLink 配对码";return}
         stop()
-        if !retry { retries = 0 }
         busy = true
-        phase = "连接与 TLS 握手"
-        message = "正在验证安卓设备证书"
+        message = "验证兼容触控通道"
+        let c = pinned(p,PinResult())
+        aux = c
+        c.stateUpdateHandler = { [weak self,weak c] state in
+            guard let self,let c,c === self.aux else {return}
+            switch state {
+            case .ready:
+                self.sendAux(p.key + Data([127]))
+                c.receive(minimumIncompleteLength:4,maximumLength:4) { [weak self,weak c] bytes,_,_,_ in
+                    guard let self,let c,c === self.aux else {return}
+                    guard bytes == Data("TCH1".utf8) else {
+                        self.stop()
+                        self.message = bytes == Data("NONE".utf8) ? "请在安卓无障碍设置中启用 LuLink 触控" : "验证失败，请更新安卓 LuLink 并重新扫码"
+                        return
+                    }
+                    self.assisted = true
+                    self.auxBeat = Timer.scheduledTimer(withTimeInterval:4,repeats:true) { [weak self] _ in self?.sendAux(Data([255])) }
+                    self.listenAux(c)
+                    self.wireless(host,port)
+                }
+            case .failed(_): self.auxLost(c)
+            default: break
+            }
+        }
+        c.start(queue:.main)
+        DispatchQueue.main.asyncAfter(deadline:.now()+10) { [weak self,weak c] in
+            guard let self,let c,c === self.aux,!self.assisted else {return}
+            self.auxLost(c)
+        }
+    }
+    private func auxLost(_ c:NWConnection) {
+        guard c === aux else {return}
+        stop()
+        message = "兼容触控未连接。请关闭仅监测、开启安卓服务和无障碍，再扫码"
+    }
+    private func listenAux(_ c:NWConnection) {
+        c.receive(minimumIncompleteLength:1,maximumLength:1) { [weak self,weak c] bytes,_,end,err in
+            guard let self,let c,c === self.aux else {return}
+            guard bytes == Data([255]),!end,err == nil else {self.auxLost(c);return}
+            self.listenAux(c)
+        }
+    }
+    private func sendAux(_ d:Data) {
+        guard let c = aux else {return}
+        c.send(content:d,completion:.contentProcessed { [weak self,weak c] err in
+            if let c,err != nil {self?.auxLost(c)}
+        })
+    }
+    private func pinned(_ p:Pair,_ pin:PinResult) -> NWConnection {
         let tls = NWProtocolTLS.Options()
         sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv12)
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
-        let pin = PinResult()
         sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, trust, done in
             let t = sec_trust_copy_ref(trust).takeRetainedValue()
             guard let cert = SecTrustGetCertificateAtIndex(t, 0) else {
@@ -160,7 +221,17 @@ final class Link: ObservableObject {
         }, .main)
         let parameters = NWParameters(tls:tls,tcp:tcp)
         parameters.requiredInterfaceType = .wifi
-        let c = NWConnection(host:NWEndpoint.Host(p.host),port:48217,using:parameters)
+        return NWConnection(host:NWEndpoint.Host(p.host),port:48217,using:parameters)
+    }
+    func connect(retry: Bool = false) {
+        guard let p = pair else { return }
+        stop()
+        if !retry { retries = 0 }
+        busy = true
+        phase = "连接与 TLS 握手"
+        message = "正在验证安卓设备证书"
+        let pin = PinResult()
+        let c = pinned(p,pin)
         conn = c
         c.stateUpdateHandler = { [weak self, weak c] state in
             guard let self, let c, c === self.conn else { return }
@@ -210,6 +281,9 @@ final class Link: ObservableObject {
         }
     }
     func send(_ d: Data) {
+        if assisted && (d.first == 2 || (d.first == 0 && d.last != 224)) {
+            sendAux(d);return
+        }
         if let adb { adb.write(d); return }
         guard let c = conn else { return }
         if d.first == 2 || d.first == 0 { lastInput = ProcessInfo.processInfo.systemUptime }

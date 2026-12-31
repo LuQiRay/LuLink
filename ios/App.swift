@@ -39,7 +39,6 @@ struct Home: View {
     @StateObject var link = Link()
     @AppStorage("directADB") var direct = true
     @State var scanning = false
-    @State var down = false
     @Environment(\.scenePhase) var phase
     @State var confirm = false
     private var background: some View {
@@ -103,7 +102,7 @@ struct Home: View {
                         .disabled(link.busy || direct).opacity(direct ? 0 : 1).accessibilityLabel("扫描配对码")
                 }
                 Picker("模式",selection:$direct) { Text("无线 ADB").tag(true); Text("LuLink 直连").tag(false) }.pickerStyle(.segmented).disabled(link.busy)
-                if direct { ADBPanel(link:link).padding(20).liquid(26) } else { device }
+                if direct { ADBPanel(link:link,scan:scanCode).padding(20).liquid(26) } else { device }
                 VStack(alignment:.leading,spacing:14) {
                     Label("画质",systemImage:"display").font(.headline)
                     Picker("目标帧率",selection:$link.profile) {
@@ -126,47 +125,13 @@ struct Home: View {
         Group {
             if link.size == .zero { dashboard
             } else {
-                VStack(spacing:6) {
-                    HStack {
-                        Text("接收 \(link.received) / 目标 \(link.rates[link.profile]) FPS").monospacedDigit()
-                        Spacer()
-                        Button("唤醒",systemImage:"sunrise") { link.wake() }
-                    }.font(.caption).padding(.horizontal,18).foregroundStyle(.white)
-                    if !link.health.isEmpty {
-                        Text(link.health).font(.caption).foregroundStyle(.yellow)
-                    }
-                    GeometryReader { g in
-                        let scale = min(g.size.width/link.size.width,g.size.height/link.size.height)
-                        let box = CGSize(width:link.size.width*scale,height:link.size.height*scale)
-                        Monitor(layer:link.video.layer).frame(width:box.width,height:box.height)
-                            .contentShape(Rectangle())
-                            .gesture(DragGesture(minimumDistance:0).onChanged { v in
-                                link.touch(down ? 2 : 0,v.location,box)
-                                down = true
-                            }.onEnded { v in link.touch(1,v.location,box); down = false })
-                            .position(x:g.size.width/2,y:g.size.height/2)
-                    }
-                    HStack(spacing:22) {
-                        Button { link.send(Data([0,4])) } label: { Image(systemName:"chevron.left") }.accessibilityLabel("返回")
-                        Button { link.send(Data([0,3])) } label: { Image(systemName:"circle") }.accessibilityLabel("主页")
-                        Button { link.send(Data([0,187])) } label: { Image(systemName:"square.on.square") }.accessibilityLabel("最近任务")
-                        Menu {
-                            Text(link.message)
-                            Button("关闭安卓实体屏") { link.send(Data([10,0])) }
-                            Button("点亮并唤醒安卓") { link.wake() }
-                            Text("安卓已发送 \(link.lastCount) 帧")
-                            Button("重新请求画面") { link.recoverVideo() }
-                            if link.adb == nil { Button("重新连接") { link.connect() } }
-                        } label: { Image(systemName:"sun.max") }
-                        Button { link.stop() } label: { Image(systemName:"xmark.circle.fill").foregroundStyle(.red) }.accessibilityLabel("断开")
-                    }.font(.title2).padding(.horizontal,20).padding(.vertical,14).liquid(36).foregroundStyle(.white)
-                }.background(Color.black.ignoresSafeArea()).environment(\.colorScheme,.dark)
+                Fullscreen(link:link)
             }
         }.tint(.primary)
         .sheet(isPresented:$scanning) {
-            Scan { raw in scanning = false; link.scan(raw) }
+            Scan { raw in scanning = false; link.scan(raw,forADB:direct) }
         }
-        .onChange(of:link.size) { _,s in down = false; UIApplication.shared.isIdleTimerDisabled = s != .zero }
+        .onChange(of:link.size) { _,s in UIApplication.shared.isIdleTimerDisabled = s != .zero }
         .onChange(of:phase) { _,p in if p == .background { link.stop() } }
     }
 }

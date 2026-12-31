@@ -139,7 +139,25 @@ public class Host extends Service {
       boolean monitor=(quality&128)!=0;
       quality &= 127;
       s.setKeepAlive(true);
-      s.setSoTimeout(18000);update("已认证 · 等待 Root 服务");
+      s.setSoTimeout(18000);
+      if(quality==127&&!monitor){
+       stage="ADB 辅助触控";
+       TouchService touch=TouchService.active;
+       DataOutputStream ack=new DataOutputStream(s.getOutputStream());
+       if(touch==null){ack.writeBytes("NONE");ack.flush();continue;}
+       update("正在控制 · ADB 兼容触控");
+       try{
+        ack.writeBytes("TCH1");ack.flush();
+        while(live){
+         int op=in.readUnsignedByte();
+         if(touch!=TouchService.active)break;
+         if(op==255){ack.writeByte(255);ack.flush();continue;}
+         if(!Controls.accessible(op,in,touch))break;
+        }
+       }finally{if(live&&!changing)update("等待 iPhone · "+addr);}
+       continue;
+      }
+      update("已认证 · 等待 Root 服务");
       stage="启动投屏";
       if(quality>6)throw new IOException("未知画质");
       if(quality>=2)s.getOutputStream().write(new byte[]{65,85,84,72});

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ADBPanel: View {
     @ObservedObject var link:Link
+    let scan: () -> Void
     @AppStorage("address") var host = ""
     @AppStorage("tlsPort") var port = ""
     @State var pairing = ""
@@ -30,9 +31,14 @@ struct ADBPanel: View {
                     }.disabled(working || link.busy)
                 }.padding(.top,12)
             }
+            Toggle("兼容触控",isOn:$link.compatibility).disabled(link.busy)
+            if link.compatibility {
+                Text("安卓端开启 LuLink 服务与无障碍触控，关闭仅监测。首次使用请扫码。").font(.footnote).foregroundStyle(.secondary)
+                Button(link.pair == nil ? "扫描 LuLink 配对码" : "重新扫码 · "+(link.pair?.host ?? ""), action:scan).disabled(link.busy || working)
+            }
             Text(link.message).font(.callout).textSelection(.enabled)
             Button(link.busy ? "取消" : "连接并控制") {
-                if link.busy {link.stop()} else {link.wireless(host,Int(port) ?? 0)}
+                if link.busy {link.stop()} else {link.startADB(host,Int(port) ?? 0)}
             }.buttonStyle(.borderedProminent).tint(.blue).disabled(working)
             Text("仅配对自己的设备。授权包括系统调试权限，可在安卓无线调试中撤销。").font(.footnote).foregroundStyle(.secondary)
         }.textFieldStyle(.roundedBorder)

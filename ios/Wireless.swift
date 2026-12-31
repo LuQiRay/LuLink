@@ -78,6 +78,15 @@ final class Wireless {
         let args = "5.1 scid=\(id) tunnel_forward=true audio=false send_dummy_byte=false send_device_meta=false clipboard_autosync=false keep_active=true max_size=\(profile == 0 ? 1280 : 1920) max_fps=\(fps) video_bit_rate=\(bits)"
         let process = try c.openStream("shell:chmod 400 \(path) && CLASSPATH=\(path) /system/bin/app_process / com.genymobile.scrcpy.Server \(args); rm -f \(path)")
         defer { process.close() }
+        process.setHandlers(onData: { [weak self, weak link] data in
+            let text = String(decoding:data,as:UTF8.self).lowercased()
+            if text.contains("inject_events") || text.contains("inject input") || text.contains("securityexception") {
+                DispatchQueue.main.async {
+                    guard let self,let link,link.adb === self,!link.assisted else {return}
+                    link.health = "系统拒绝输入，请使用兼容触控"
+                }
+            }
+        },onClose:{})
         var video:AdbStream?
         for _ in 0..<50 {
             if !process.isOpen { throw AdbError.commandFailed("安卓投屏进程退出，请检查系统兼容性") }
@@ -118,7 +127,7 @@ final class Wireless {
 
 extension Link {
     func wireless(_ host:String,_ port:Int) {
-        stop()
+        if !assisted { stop() }
         let session = Wireless()
         adb = session
         busy = true

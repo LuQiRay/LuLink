@@ -9,6 +9,17 @@ class Test{
   if(ok!=(expected!=null)||!hex.formatHex(b.toByteArray()).equals(ok?expected:""))throw new AssertionError(in);
  }
  public static void main(String[] a)throws Exception{
+  StringBuilder events=new StringBuilder();
+  Controls.Input input=new Controls.Input(){
+   public void key(int k){events.append("K"+k);}
+   public void touch(int a,int x,int y,int w,int h){events.append("T"+a+","+x+","+y);}
+  };
+  for(String hex:new String[]{"0003","0004","00bb","02000001000204380780","02020005000604380780","02010007000804380780","00e0","0a00","02000438000104380780","11"}){
+   DataInputStream in=new DataInputStream(new ByteArrayInputStream(HexFormat.of().parseHex(hex)));
+   Controls.accessible(in.readUnsignedByte(),in,input);
+  }
+  if(!events.toString().equals("K3K4K187T0,1,2T2,5,6T1,7,8"))throw new AssertionError(events);
+  System.out.println("Authenticated gesture and key routing passed");
   Changes change=new Changes();
   if(change.take("wifi1:30000",0)||!change.take("wifi1:30000",3000))throw new AssertionError();
   change.finish("wifi1:30000",true);
