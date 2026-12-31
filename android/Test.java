@@ -13,6 +13,8 @@ class Test{
   test("0003","00000000000300000000000000000001000000030000000000000000");
   test("02000001000204380780","0200ffffffffffffffff000000010000000204380780ffff0000000000000000");
   test("02000438000204380780",null);test("001a",null);test("09",null);
+  if(!Peer.allowed(2000,42,2000,42)||!Peer.allowed(0,42,0,42)||Peer.allowed(2000,42,2000,43)||Peer.allowed(10123,42,10123,42)||Peer.allowed(0,42,2000,42)||Peer.allowed(0,0,0,0))throw new AssertionError("peer identity");
+  System.out.println("6 peer tests passed");
   System.out.println("8 controls passed");
  }
 }

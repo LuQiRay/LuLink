@@ -15,7 +15,7 @@ import java.util.concurrent.*;
 
 public class Host extends Service {
  static volatile String status="尚未开启",code="";
- static volatile String error="",address="";
+ static volatile String error="",address="",lastIssue="";
  static volatile boolean running;
  volatile boolean live=true;
  String stage;
@@ -109,7 +109,7 @@ public class Host extends Service {
       if(peer.length!=4)continue;
       boolean ok=true;
       for(int j=0;j<prefix;j++)if(((peer[j/8]^self[j/8])&(128>>(j%8)))!=0)ok=false;
-      if(!ok)continue;
+      if(!ok){lastIssue="设备不在同一 Wi-Fi 子网";continue;}
       stage="TLS 握手";
       s.setSoTimeout(15000);s.setTcpNoDelay(true);
       s.startHandshake();
@@ -123,17 +123,22 @@ public class Host extends Service {
       if(quality==2||quality==3)s.getOutputStream().write(new byte[]{65,85,84,72});
       relay(s,in,quality&1);
      }catch(NoRouteToHostException e){stage="检查 Wi-Fi";throw e;}
-     catch(Exception e){if(live)update("等待重连 · "+stage+" · "+detail(e));}
+     catch(Exception e){if(live){lastIssue=stage+" · "+detail(e);update("等待重连 · "+stage);}}
     }
    }
   }catch(Exception e){
    if(live){error=stage+" · "+detail(e);code="";stopSelf();}
   }
  }
- LocalSocket accept(LocalServerSocket server)throws IOException{
-  LocalSocket s=server.accept();
-  if(s.getPeerCredentials().getUid()!=0){s.close();throw new IOException();}
-  return s;
+ LocalSocket accept(LocalServerSocket server,Credentials first)throws IOException{
+  LocalSocket socket=server.accept();
+  try{
+   Credentials c=socket.getPeerCredentials();
+   if(first==null)first=c;
+   if(!Peer.allowed(c.getUid(),c.getPid(),first.getUid(),first.getPid()))
+    throw new IOException("投屏通道身份不符，UID "+c.getUid()+" / PID "+c.getPid());
+   return socket;
+  }catch(IOException|RuntimeException e){close(socket);throw e;}
  }
  void relay(Socket s,DataInputStream in,int q)throws Exception{
   String id=String.format(Locale.ROOT,"%08x",rng.nextInt()&0x7fffffff);
@@ -146,14 +151,31 @@ public class Host extends Service {
    local=server;
    if(!live)return;
    Process proc=new ProcessBuilder("su","-c","CLASSPATH="+jar.getAbsolutePath()+" /system/bin/app_process / com.genymobile.scrcpy.Server 5.1 scid="+id+" audio=false send_device_meta=false send_dummy_byte=false clipboard_autosync=false keep_active=true "+preset)
-    .redirectErrorStream(true).redirectOutput(new File("/dev/null")).start();
-   ScheduledFuture<?> limit=timer.schedule(()->{close(server);close(s);proc.destroy();},40,TimeUnit.SECONDS);
-   try(LocalSocket video=accept(server);LocalSocket control=accept(server)){
+    .redirectErrorStream(true).start();
+   java.util.concurrent.atomic.AtomicReference<String> problem=new java.util.concurrent.atomic.AtomicReference<>("");
+   Thread logs=new Thread(()->{
+    try(BufferedReader lines=new BufferedReader(new InputStreamReader(proc.getInputStream()))){
+     String line;
+     while((line=lines.readLine())!=null){
+      String lower=line.toLowerCase(Locale.ROOT);
+      if(lower.contains("error")||lower.contains("exception")||lower.contains("denied")||lower.contains("not found"))
+       problem.compareAndSet("",line.substring(0,Math.min(200,line.length())));
+     }
+     int exit=proc.waitFor();
+     problem.compareAndSet("","投屏进程退出，代码 "+exit);
+     close(server);
+    }catch(Exception ignored){}
+   },"LuLink-scrcpy-status");
+   logs.start();
+   ScheduledFuture<?> limit=timer.schedule(()->{problem.compareAndSet("","投屏进程启动超时");close(server);close(s);proc.destroy();},40,TimeUnit.SECONDS);
+   stage="连接本机投屏服务";
+   try(LocalSocket video=accept(server,null);LocalSocket control=accept(server,video.getPeerCredentials())){
     limit.cancel(false);stage="视频传输";update("正在控制 · "+s.getInetAddress().getHostAddress());
     new Thread(()->{
      try{byte[] buf=new byte[32768];int n;InputStream v=video.getInputStream();OutputStream out=s.getOutputStream();
       while((n=v.read(buf))>0)out.write(buf,0,n);
-     }catch(IOException ignored){}finally{close(s);}
+     problem.compareAndSet("","视频流已结束");
+     }catch(IOException ex){problem.compareAndSet("","视频转发 · "+detail(ex));}finally{close(s);}
     }).start();
     DataOutputStream d=new DataOutputStream(control.getOutputStream());
     try{
@@ -161,6 +183,10 @@ public class Host extends Service {
       if(!Controls.forward(in,d))break;
      }
     }finally{d.writeByte(10);d.writeBoolean(true);}
+   }catch(IOException e){
+    logs.join(250);
+    if(!problem.get().isEmpty())throw new IOException(problem.get(),e);
+    throw e;
    }finally{limit.cancel(false);close(s);update("等待重连");}
   }
  }
