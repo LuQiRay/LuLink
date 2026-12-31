@@ -41,6 +41,7 @@ public class Host extends Service {
    if(a.getAddress() instanceof Inet4Address&&a.getAddress().isSiteLocalAddress()&&a.getPrefixLength()>0)return a;
   return null;
  }
+ volatile String hotspot="";
  volatile Network bound;
  volatile boolean changing;
  NetworkWatch watcher;
@@ -67,7 +68,7 @@ public class Host extends Service {
   super.onCreate();
   getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("link","控制状态",2));
   error="";running=true;
-  try{update("准备连接…");watcher=new NetworkWatch(this);watcher.start();
+  try{hotspot=getSharedPreferences("settings",0).getString("hotspot","");update("准备连接…");watcher=new NetworkWatch(this);watcher.start();
    if(getSharedPreferences("settings",0).getBoolean("monitorOnly",false))update("仅监测无线调试 · 不开放直连端口");
    else new Thread(()->{
     while(live){
@@ -88,7 +89,11 @@ public class Host extends Service {
    ConnectivityManager cm=getSystemService(ConnectivityManager.class);
    Network net=cm.getActiveNetwork();
    LinkAddress lan=addressOf(cm,net);
-   while(live&&lan==null){
+   while(live&&!hotspot.isEmpty()&&!Hotspot.present(hotspot)){
+    if(!status.startsWith("等待热点"))update("等待热点 · "+hotspot+"，若地址变化请停止并重选");
+    Thread.sleep(3000);
+   }
+   while(live&&hotspot.isEmpty()&&lan==null){
     for(Network n:cm.getAllNetworks()){
      LinkAddress found=addressOf(cm,n);
      if(found!=null){net=n;lan=found;break;}
@@ -99,8 +104,8 @@ public class Host extends Service {
     }
    }
    if(!live)return;
-   InetAddress ip=lan.getAddress();
-   int prefix=lan.getPrefixLength();
+   InetAddress ip=hotspot.isEmpty()?lan.getAddress():Hotspot.parse(hotspot);
+   int prefix=hotspot.isEmpty()?lan.getPrefixLength():getSharedPreferences("settings",0).getInt("apBits",24);
    step("验证设备证书与 TLS 握手");
    Identity id=Identity.open();
    step("读取配对密钥");
@@ -115,7 +120,7 @@ public class Host extends Service {
     ss.setReuseAddress(true);
     ss.bind(new InetSocketAddress(ip,48217),3);
     address=addr;
-    listener=ss;if(!live)return;bound=net;
+    listener=ss;if(!live)return;bound=hotspot.isEmpty()?net:null;
     code="L1|"+addr+"|"+b64(MessageDigest.getInstance("SHA-256").digest(id.cert.getEncoded()))+"|"+b64(secret);
     update("等待 iPhone · "+addr);
     while(live&&!ss.isClosed()){
@@ -123,7 +128,7 @@ public class Host extends Service {
      try(SSLSocket s=(SSLSocket)ss.accept()){
       client=s;if(!live)return;
       byte[] peer=s.getInetAddress().getAddress(),self=ip.getAddress();
-      if(!lan.equals(addressOf(cm,net)))throw new NoRouteToHostException("Wi-Fi 已变化，请重启控制");
+      if(hotspot.isEmpty()?!lan.equals(addressOf(cm,net)):!Hotspot.present(hotspot))throw new NoRouteToHostException("Wi-Fi 已变化，请重启控制");
       if(peer.length!=4)continue;
       boolean ok=true;
       for(int j=0;j<prefix;j++)if(((peer[j/8]^self[j/8])&(128>>(j%8)))!=0)ok=false;

@@ -9,6 +9,9 @@ class Test{
   if(ok!=(expected!=null)||!hex.formatHex(b.toByteArray()).equals(ok?expected:""))throw new AssertionError(in);
  }
  public static void main(String[] a)throws Exception{
+  if(!Hotspot.candidate("ap0")||!Hotspot.candidate("wlan1")||Hotspot.candidate("rmnet0")||Hotspot.candidate("tun0"))throw new AssertionError();
+  Hotspot.parse("192.168.43.1");for(String ip:new String[]{"127.0.0.1","0.0.0.0","8.8.8.8","example.org","10.0.0.999"}){try{Hotspot.parse(ip);throw new AssertionError(ip);}catch(Exception expected){}}
+  System.out.println("hotspot address validation passed");
   StringBuilder events=new StringBuilder();
   Controls.Input input=new Controls.Input(){
    public void key(int k){events.append("K"+k);}

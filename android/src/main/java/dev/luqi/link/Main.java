@@ -71,6 +71,13 @@ public class Main extends Activity {
   state=label(top,"",23,blue);state.setTypeface(Typeface.DEFAULT_BOLD);
   hint=label(top,"",14,muted);hint.setPadding(0,dp(2),0,dp(18));
   main=button(top,"开启控制",Color.WHITE,()->{if(Host.running)stopLink();else startLink();});
+  LinearLayout ap=block(box,card);
+  SharedPreferences apPrefs=getSharedPreferences("settings",0);
+  String current=apPrefs.getString("hotspot","");
+  label(ap,"连接网络",18,ink).setTypeface(Typeface.DEFAULT_BOLD);
+  label(ap,current.isEmpty()?"自动选择 Wi-Fi":"热点直连 · "+current,15,blue);
+  label(ap,"安卓开热点后，让 iPhone 加入。选择与 iPhone 的 Wi-Fi 详情里「路由器」相同的地址。切换前先停止服务。",13,muted);
+  button(ap,"选择热点直连或 Wi-Fi  ›",blue,this::chooseNetwork);
   LinearLayout bot=block(box,card);
   label(bot,"无线 ADB · 飞书通知",18,ink).setTypeface(Typeface.DEFAULT_BOLD);
   watch=label(bot,"",14,muted);
@@ -131,6 +138,31 @@ public class Main extends Activity {
   button(settings,"撤销全部配对",red,()->new AlertDialog.Builder(this).setTitle("撤销全部配对？").setMessage("将停止控制，所有设备都需要重新扫码。").setNegativeButton("取消",null).setPositiveButton("撤销",(d,w)->{
    stopLink();getSharedPreferences("auth",0).edit().clear().commit();
   }).show());
+ }
+ void selectNetwork(String ip,int bits){
+  SharedPreferences.Editor ed=getSharedPreferences("settings",0).edit().putString("hotspot",ip).putInt("apBits",bits);
+  if(!ip.isEmpty())ed.putBoolean("monitorOnly",false).putBoolean("adb",false);
+  ed.apply();recreate();
+ }
+ void chooseNetwork(){
+  if(Host.running){Toast.makeText(this,"请先停止服务，再切换网络",Toast.LENGTH_SHORT).show();return;}
+  java.util.List<String> choices=Hotspot.options();
+  choices.add(0,"自动选择 Wi-Fi");choices.add("手动输入热点网关");
+  new AlertDialog.Builder(this).setTitle("连接网络").setItems(choices.toArray(new String[0]),(dlg,i)->{
+   if(i==0){selectNetwork("",24);return;}
+   if(i<choices.size()-1){
+    String[] parts=choices.get(i).split("  ")[1].split("/");
+    selectNetwork(parts[0],Integer.parseInt(parts[1]));return;
+   }
+   EditText field=new EditText(this);field.setHint("热点网关 IPv4");field.setSingleLine();
+   new AlertDialog.Builder(this).setTitle("热点网关 · /24").setMessage("填 iPhone 当前 Wi-Fi 详情中的路由器地址。仅支持这台安卓手机上的私有地址。").setView(field)
+    .setNegativeButton("取消",null).setPositiveButton("保存",(d,k)->{
+      String ip=field.getText().toString().trim();
+      new Thread(()->{boolean ok=Hotspot.present(ip);runOnUiThread(()->{
+       if(ok)selectNetwork(ip,24);else Toast.makeText(this,"该地址未绑定在本机，请检查热点",Toast.LENGTH_LONG).show();
+      });}).start();
+    }).show();
+  }).show();
  }
  void configureBot(){
   LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(dp(20),0,dp(20),0);

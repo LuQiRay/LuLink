@@ -72,7 +72,10 @@ final class NetworkWatch {
    a=Host.addressOf(cm,candidate);if(a!=null){n=candidate;break;}
   }
   String addr=a==null?"":a.getAddress().getHostAddress();
-  String id=a==null?"":n.toString()+"/"+addr;
+  boolean ap=!service.hotspot.isEmpty();
+  if(ap)addr=Hotspot.present(service.hotspot)?service.hotspot:"";
+  String id=addr.isEmpty()?"":(ap?"AP":n.toString())+"/"+addr;
+  if(ap&&!Host.address.isEmpty()&&!Host.address.equals(addr))service.rebind();
   if(!net.equals(id)){
    net=id;ip=addr;pair="";connect="";pairing.stop();debug.stop();
    if(!addr.isEmpty()){debug.start();pairing.start();}
@@ -82,7 +85,7 @@ final class NetworkWatch {
   String port=addr.isEmpty()?"":readPort();
   if(port.isEmpty())port=connect;
   String direct=Host.address.isEmpty()?"未监听":Host.address+":48217";
-  String state=addr.isEmpty()?"Wi-Fi 已断开":"Wi-Fi 已连接";
+  String state=ap?(addr.isEmpty()?"热点地址不可用":"热点地址可用"):(addr.isEmpty()?"Wi-Fi 已断开":"Wi-Fi 已连接");
   String endpoint=value(addr)+" · ADB "+value(port);
   summary=state+" · "+endpoint+"\n临时配对端口 "+value(pair);
   String signature=id+"|"+port+"|"+pair+"|"+direct;
