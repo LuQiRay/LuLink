@@ -74,13 +74,17 @@ public class Host extends Service {
    ConnectivityManager cm=getSystemService(ConnectivityManager.class);
    Network net=cm.getActiveNetwork();
    LinkAddress lan=addressOf(cm,net);
-   if(lan==null){
+   while(live&&lan==null){
     for(Network n:cm.getAllNetworks()){
      LinkAddress found=addressOf(cm,n);
      if(found!=null){net=n;lan=found;break;}
     }
+    if(lan==null){
+     if(!status.startsWith("等待 Wi-Fi"))update("等待 Wi-Fi · 需要私有 IPv4");
+     Thread.sleep(3000);
+    }
    }
-   if(lan==null)throw new IOException("请连接分配了私有 IPv4 的 Wi-Fi，检查应用联网权限");
+   if(!live)return;
    InetAddress ip=lan.getAddress();
    int prefix=lan.getPrefixLength();
    step("验证设备证书与 TLS 握手");
@@ -120,8 +124,11 @@ public class Host extends Service {
       int quality=in.readUnsignedByte();
       s.setSoTimeout(18000);update("已认证 · 等待 Root 服务");
       stage="启动投屏";
-      if(quality==2||quality==3)s.getOutputStream().write(new byte[]{65,85,84,72});
-      relay(s,in,quality&1);
+      if(quality>6)throw new IOException("未知画质");
+      if(quality>=2)s.getOutputStream().write(new byte[]{65,85,84,72});
+      android.os.PowerManager.WakeLock lock=getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,"LuLink:Session");
+      lock.acquire();
+      try{relay(s,in,quality);}finally{if(lock.isHeld())lock.release();}
      }catch(NoRouteToHostException e){stage="检查 Wi-Fi";throw e;}
      catch(Exception e){if(live){lastIssue=stage+" · "+detail(e);update("等待重连 · "+stage);}}
     }
@@ -146,18 +153,31 @@ public class Host extends Service {
   Files.deleteIfExists(jar.toPath());
   try(InputStream asset=getAssets().open("server.jar")){Files.copy(asset,jar.toPath());}
   if(!jar.setReadOnly())throw new IOException();
-  String preset=q==0?"max_size=1280 max_fps=30 video_bit_rate=3500000":"max_size=1920 max_fps=60 video_bit_rate=8000000";
+  String preset=Controls.preset(q);
   try(LocalServerSocket server=new LocalServerSocket("scrcpy_"+id)){
    local=server;
    if(!live)return;
-   Process proc=new ProcessBuilder("su","-c","CLASSPATH="+jar.getAbsolutePath()+" /system/bin/app_process / com.genymobile.scrcpy.Server 5.1 scid="+id+" audio=false send_device_meta=false send_dummy_byte=false clipboard_autosync=false keep_active=true "+preset)
+   boolean assisted=getSharedPreferences("settings",0).getBoolean("adb",false);
+   Process proc=assisted?null:new ProcessBuilder("su","-c","CLASSPATH="+jar.getAbsolutePath()+" /system/bin/app_process / com.genymobile.scrcpy.Server 5.1 scid="+id+" audio=false send_device_meta=false send_dummy_byte=false clipboard_autosync=false keep_active=true "+preset)
     .redirectErrorStream(true).start();
    java.util.concurrent.atomic.AtomicReference<String> problem=new java.util.concurrent.atomic.AtomicReference<>("");
    Thread logs=new Thread(()->{
+    if(assisted){
+     try(LocalServerSocket bridge=new LocalServerSocket("lulink_adb_v1")){
+      update("已认证 · 等待电脑 ADB 助手");
+      ScheduledFuture<?> timeout=timer.schedule(()->close(bridge),38,TimeUnit.SECONDS);
+      try(LocalSocket pc=accept(bridge,null)){
+       pc.getOutputStream().write((id+" "+q+"\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+      }finally{timeout.cancel(false);}
+     }catch(Exception e){problem.set("ADB 助手连接失败 · "+detail(e));close(server);}
+     return;
+    }
     try(BufferedReader lines=new BufferedReader(new InputStreamReader(proc.getInputStream()))){
      String line;
      while((line=lines.readLine())!=null){
       String lower=line.toLowerCase(Locale.ROOT);
+      if(lower.contains("inject_events")||lower.contains("injecting input")||lower.contains("inject input"))
+       lastIssue="系统限制输入，请启用 LuLink 触控";
       if(lower.contains("error")||lower.contains("exception")||lower.contains("denied")||lower.contains("not found"))
        problem.compareAndSet("",line.substring(0,Math.min(200,line.length())));
      }
@@ -167,7 +187,7 @@ public class Host extends Service {
     }catch(Exception ignored){}
    },"LuLink-scrcpy-status");
    logs.start();
-   ScheduledFuture<?> limit=timer.schedule(()->{problem.compareAndSet("","投屏进程启动超时");close(server);close(s);proc.destroy();},40,TimeUnit.SECONDS);
+   ScheduledFuture<?> limit=timer.schedule(()->{problem.compareAndSet("","投屏进程启动超时");close(server);close(s);if(proc!=null)proc.destroy();},40,TimeUnit.SECONDS);
    stage="连接本机投屏服务";
    try(LocalSocket video=accept(server,null);LocalSocket control=accept(server,video.getPeerCredentials())){
     limit.cancel(false);stage="视频传输";update("正在控制 · "+s.getInetAddress().getHostAddress());
@@ -177,12 +197,26 @@ public class Host extends Service {
      problem.compareAndSet("","视频流已结束");
      }catch(IOException ex){problem.compareAndSet("","视频转发 · "+detail(ex));}finally{close(s);}
     }).start();
-    DataOutputStream d=new DataOutputStream(control.getOutputStream());
+    DataOutputStream d=new DataOutputStream(new BufferedOutputStream(control.getOutputStream()));
+    BroadcastReceiver screen=new BroadcastReceiver(){
+     public void onReceive(Context ctx,Intent intent){
+      try{timer.schedule(()->{
+       if(live&&client==s&&!s.isClosed())try{synchronized(d){d.writeByte(17);d.flush();}}catch(IOException ignored){}
+      },450,TimeUnit.MILLISECONDS);}catch(RejectedExecutionException ignored){}
+     }
+    };
+    IntentFilter f=new IntentFilter(Intent.ACTION_SCREEN_ON);f.addAction(Intent.ACTION_USER_PRESENT);
+    if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(screen,f,Context.RECEIVER_NOT_EXPORTED);
+    else registerReceiver(screen,f);
     try{
      while(live){
-      if(!Controls.forward(in,d))break;
+      int op=in.readUnsignedByte();
+      synchronized(d){
+       if(!Controls.handle(op,in,d,TouchService.active))break;
+       d.flush();
+      }
      }
-    }finally{d.writeByte(10);d.writeBoolean(true);}
+    }finally{unregisterReceiver(screen);synchronized(d){d.writeByte(10);d.writeBoolean(true);d.flush();}}
    }catch(IOException e){
     logs.join(250);
     if(!problem.get().isEmpty())throw new IOException(problem.get(),e);

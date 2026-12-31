@@ -19,10 +19,11 @@ zip -qd sdk.jar "java/*" "javax/*" "org/w3c/*" "org/xml/*" "org/ietf/*"
 java -jar ecj.jar -17 -proc:none -cp sdk.jar:qr.jar -d out "$src/src/main/java"
 (cd out && zip -qr ../app.zip .)
 java -cp r8.jar com.android.tools.r8.D8 --min-api 31 --lib android.jar app.zip qr.jar
-./aapt2 link -I android.jar --manifest "$src/src/main/AndroidManifest.xml" -A "$src/src/main/assets" -o base.apk
+./aapt2 compile --dir "$src/src/main/res" -o resources.zip
+./aapt2 link -I android.jar --manifest "$src/src/main/AndroidManifest.xml" -A "$src/src/main/assets" -o base.apk resources.zip
 zip -q base.apk classes.dex
 test -e debug.p12 || keytool -genkeypair -keystore debug.p12 -alias dev -storepass android -keyalg RSA -validity 3650 -dname CN=LuLink
 java -jar ecj.jar -17 -proc:none -cp sign.jar -d . "$src/Sign.java"
 java -cp .:sign.jar Sign
-test -s LuLink-0.1.3.apk
-./aapt2 dump badging LuLink-0.1.3.apk | sed -n "1,10p"
+test -s LuLink-0.2.0.apk
+./aapt2 dump badging LuLink-0.2.0.apk | sed -n "1,10p"

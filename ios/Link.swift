@@ -33,7 +33,21 @@ final class Link: ObservableObject {
     @Published var message = "连接同一 Wi-Fi，在安卓端开启控制"
     @Published var busy = false
     @Published var size = CGSize.zero
-    @Published var hd = true
+    let rates = [30,60,120,144,185]
+    let bitrate = ["3.5","8","16","20","26"]
+    @Published var profile = 1
+    @Published var received = 0
+    var frames = 0
+    var meter: Timer?
+    var sampleTime = ProcessInfo.processInfo.systemUptime
+    func wake() {
+        send(Data([0,224]))
+        send(Data([10,1]))
+        let generation = epoch
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.65) { [weak self] in
+            if self?.epoch == generation { self?.send(Data([17])) }
+        }
+    }
     let video = Video()
     var conn: NWConnection?
     var timer: Timer?
@@ -58,6 +72,9 @@ final class Link: ObservableObject {
     func stop() {
         epoch += 1
         timer?.invalidate()
+        meter?.invalidate()
+        received = 0
+        frames = 0
         conn?.cancel()
         conn = nil
         size = .zero
@@ -108,7 +125,15 @@ final class Link: ObservableObject {
             case .ready:
                 self.phase = "配对验证"
                 self.message = "已建立加密连接，正在验证配对"
-                self.send(p.key + Data([self.hd ? 3 : 2]))
+                self.send(p.key + Data([UInt8(self.profile+2)]))
+                self.sampleTime = ProcessInfo.processInfo.systemUptime
+                self.meter = Timer.scheduledTimer(withTimeInterval:1,repeats:true) { [weak self] _ in
+                    guard let self else { return }
+                    let now = ProcessInfo.processInfo.systemUptime
+                    self.received = Int((Double(self.frames)/max(0.1,now-self.sampleTime)).rounded())
+                    self.frames = 0
+                    self.sampleTime = now
+                }
                 self.timer = Timer.scheduledTimer(withTimeInterval:5,repeats:true) { [weak self] _ in self?.send(Data([255])) }
                 self.header(c)
             case .waiting(let e): self.message = "等待局域网 · " + e.localizedDescription
@@ -166,7 +191,12 @@ final class Link: ObservableObject {
                 message = "\(w) × \(n)"
                 next(c)
             } else if (1...8388608).contains(n) {
-                read(c,n) { [self] data in video.frame(data); next(c) }
+                let stamp = h.prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+                read(c,n) { [self] data in
+                    if stamp & (1 << 62) == 0 { frames += 1 }
+                    video.frame(data, pts:Int64(stamp & ((1 << 61)-1)))
+                    next(c)
+                }
             } else { fail(c) }
         }
     }

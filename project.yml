@@ -7,16 +7,18 @@ targets:
     sources: [ios]
     settings:
       base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: dev.luqi.link
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: 0.1.2
-        CURRENT_PROJECT_VERSION: 3
+        MARKETING_VERSION: 0.2.0
+        CURRENT_PROJECT_VERSION: 5
     info:
       path: Info.plist
       properties:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen: {}
         NSCameraUsageDescription: 扫描自己安卓手机上的配对二维码
         NSLocalNetworkUsageDescription: 通过本地 Wi-Fi 与已配对的安卓手机通信

@@ -24,12 +24,13 @@ final class Video {
     var sps = Data(), pps = Data()
     var tick: Int64 = 0
     func reset() {
+        tick = 0
         layer.flushAndRemoveImage()
         format = nil
         sps = Data()
         pps = Data()
     }
-    func frame(_ data: Data) {
+    func frame(_ data: Data, pts: Int64) {
         let bytes = [UInt8](data)
         var starts = [(Int,Int)]()
         var i = 2
@@ -76,8 +77,8 @@ final class Video {
             CMBlockBufferReplaceDataBytes(with: p.baseAddress!, blockBuffer: block, offsetIntoDestination: 0, dataLength: n)
         }
         guard result == 0 else { return }
-        tick += 1
-        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: CMTime(value: tick, timescale: 60), decodeTimeStamp: .invalid)
+        tick = max(tick+1,pts)
+        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: CMTime(value: tick, timescale: 1_000_000), decodeTimeStamp: .invalid)
         var sample: CMSampleBuffer?
         guard CMSampleBufferCreateReady(allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: 1, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleSizeEntryCount: 1, sampleSizeArray: [n], sampleBufferOut: &sample) == 0, let sample else { return }
         if let a = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true) {

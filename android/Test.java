@@ -11,10 +11,12 @@ class Test{
  public static void main(String[] a)throws Exception{
   test("0a00","0a00");test("0a01","0a01");test("ff","");
   test("0003","00000000000300000000000000000001000000030000000000000000");
-  test("02000001000204380780","0200ffffffffffffffff000000010000000204380780ffff0000000000000000");
+  test("02000001000204380780","0200fffffffffffffffe000000010000000204380780ffff0000000000000000");
   test("02000438000204380780",null);test("001a",null);test("09",null);
+  test("11","11");test("00e0","0000000000e000000000000000000001000000e00000000000000000");
+  int[] rates={30,60,30,60,120,144,185};for(int q=0;q<rates.length;q++)if(!Controls.preset(q).contains("max_fps="+rates[q]+" "))throw new AssertionError();
   if(!Peer.allowed(2000,42,2000,42)||!Peer.allowed(0,42,0,42)||Peer.allowed(2000,42,2000,43)||Peer.allowed(10123,42,10123,42)||Peer.allowed(0,42,2000,42)||Peer.allowed(0,0,0,0))throw new AssertionError("peer identity");
   System.out.println("6 peer tests passed");
-  System.out.println("8 controls passed");
+  System.out.println("10 controls and 7 profiles passed");
  }
 }

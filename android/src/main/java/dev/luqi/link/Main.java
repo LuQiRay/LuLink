@@ -45,6 +45,7 @@ public class Main extends Activity {
  }
  public void onRequestPermissionsResult(int n,String[] p,int[] r){
   super.onRequestPermissionsResult(n,p,r);
+  if(n==2&&r.length>0&&r[0]==0)return;
   if(n==1&&r.length>0&&r[0]==0)startLink();
   else {Host.status="通知权限未开启";Host.error="请在应用信息中允许通知，以便随时停止远程控制。";}
  }
@@ -64,7 +65,7 @@ public class Main extends Activity {
    box.setPadding(i.left+dp(20),i.top+dp(26),i.right+dp(20),i.bottom+dp(26));return w;
   });
   label(box,"LuLink",35,ink).setTypeface(Typeface.DEFAULT_BOLD);
-  label(box,"局域网控制   /   安卓端  0.1.3",14,muted).setPadding(0,0,0,dp(24));
+  label(box,"局域网控制   /   安卓端  0.2.0",14,muted).setPadding(0,0,0,dp(24));
   LinearLayout top=block(box,soft);
   state=label(top,"",23,blue);state.setTypeface(Typeface.DEFAULT_BOLD);
   hint=label(top,"",14,muted);hint.setPadding(0,dp(2),0,dp(18));
@@ -76,11 +77,34 @@ public class Main extends Activity {
   round(pair,soft);
   qr=new ImageView(this);qr.setAdjustViewBounds(true);qr.setMaxHeight(dp(300));nearby.addView(qr,-1,-2);
   label(nearby,"仅向自己的 iPhone 展示配对码。扫码后请留意本机的 Root 授权提示。",13,muted);
+  LinearLayout touch=block(box,card);
+  label(touch,"触控兼容模式",18,ink).setTypeface(Typeface.DEFAULT_BOLD);
+  label(touch,"若只能看画面，请在无障碍设置中开启「LuLink 触控」。仅在已认证连接中执行手势和导航，无需读取窗口内容。滑动在抬手后执行。",14,muted);
+  button(touch,"打开无障碍设置  ›",blue,()->startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+  LinearLayout auto=block(box,card);
+  SharedPreferences prefs=getSharedPreferences("settings",0);
+  Switch boot=new Switch(this);boot.setText("开机自动开启控制");boot.setTextSize(16);boot.setTextColor(ink);
+  boot.setChecked(prefs.getBoolean("boot",false));auto.addView(boot,-1,dp(52));
+  boot.setOnCheckedChangeListener((v,checked)->{
+   prefs.edit().putBoolean("boot",checked).remove("bootError").apply();
+   if(checked&&Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
+    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},2);
+  });
+  label(auto,"首次解锁后等待 Wi-Fi，使用固定加密端口 48217。请在澎湃 OS 中允许自启动和通知。",14,muted);
+  if(prefs.contains("bootError"))label(auto,prefs.getString("bootError",""),13,red);
+  Switch adb=new Switch(this);adb.setText("无线 ADB 辅助启动");adb.setTextSize(16);adb.setTextColor(ink);
+  adb.setChecked(prefs.getBoolean("adb",false));auto.addView(adb,-1,dp(52));
+  adb.setOnCheckedChangeListener((v,checked)->prefs.edit().putBoolean("adb",checked).apply());
+  label(auto,"关闭时通过 Root 直连。开启后，下次连接前须在已配对的电脑运行 LuLink-ADB.py。",14,muted);
+  button(auto,"开发者选项与无线调试  ›",blue,()->{
+   try{startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));}
+   catch(Exception err){Toast.makeText(this,"请先开启开发者选项",Toast.LENGTH_SHORT).show();}
+  });
   LinearLayout settings=block(box,card);
   label(settings,"连接诊断",18,ink).setTypeface(Typeface.DEFAULT_BOLD);
   diag=label(settings,"",14,muted);diag.setTextIsSelectable(true);
   button(settings,"复制诊断信息",blue,()->{
-   getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("LuLink","LuLink 0.1.3 · "+Build.MODEL+" · Android "+Build.VERSION.RELEASE+"\n"+diag.getText()));
+   getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("LuLink","LuLink 0.2.0 · "+Build.MODEL+" · Android "+Build.VERSION.RELEASE+"\n"+diag.getText()));
    Toast.makeText(this,"已复制，不含配对码",Toast.LENGTH_SHORT).show();
   });
   button(settings,"应用信息与权限  ›",ink,()->startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName()))));
@@ -95,7 +119,7 @@ public class Main extends Activity {
   String s=Host.status,e=Host.error;
   boolean on=Host.running,ready=on&&!Host.code.isEmpty(),busy=s.startsWith("已认证")||s.startsWith("正在控制");
   if(!ready||busy)show=false;
-  String key=s+e+on+ready+show+Host.address+Host.lastIssue;
+  String key=s+e+on+ready+show+Host.address+Host.lastIssue+(TouchService.active!=null);
   if(key.equals(previous))return;
   previous=key;
   state.setText(ready&&!busy&&!s.startsWith("等待重连")?"等待连接":s);
@@ -107,6 +131,7 @@ public class Main extends Activity {
   pair.setEnabled(ready&&!busy);pair.setAlpha(pair.isEnabled()?1f:0.45f);
   pair.setText(show?"隐藏配对码":"显示配对码");
   diag.setText(e.isEmpty()?s+"\n"+(ready?"本机 TLS 自检通过，端口已监听":"尚未开始监听"):e);
+  diag.append(TouchService.active==null?"\n输入 · scrcpy":"\n输入 · 无障碍触控已连接");
   if(!Host.lastIssue.isEmpty())diag.append("\n上次断开 · "+Host.lastIssue);
   String data=show?Host.code:"";
   if(!data.equals(last))try{

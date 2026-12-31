@@ -104,14 +104,15 @@ struct Home: View {
                 device
                 VStack(alignment:.leading,spacing:14) {
                     Label("画质",systemImage:"display").font(.headline)
-                    Picker("画质",selection:$link.hd) {
-                        Text("流畅 · 30 fps").tag(false)
-                        Text("高清 · 60 fps").tag(true)
+                    Picker("目标帧率",selection:$link.profile) {
+                        ForEach(link.rates.indices,id: \.self) { i in
+                            Text(String(link.rates[i])).tag(i)
+                        }
                     }.pickerStyle(.segmented).disabled(link.busy)
-                    Text(link.hd ? "长边 1920 像素 · 8 Mbps" : "长边 1280 像素 · 3.5 Mbps")
+                    Text("目标 \(link.rates[link.profile]) FPS · 长边 \(link.profile == 0 ? 1280 : 1920) px · \(link.bitrate[link.profile]) Mbps")
                         .font(.footnote).foregroundStyle(.secondary)
                 }.padding(20).liquid(26)
-                Label("仅在同一 Wi-Fi 下连接。首次使用 0.1.2 请重新扫码。",systemImage:"lock.shield")
+                Label("仅在同一 Wi-Fi 下连接。首次使用 0.2.0 请重新扫码。",systemImage:"lock.shield")
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal,6)
             }.padding(22)
         }.background { background }
@@ -124,6 +125,11 @@ struct Home: View {
             if link.size == .zero { dashboard
             } else {
                 VStack(spacing:6) {
+                    HStack {
+                        Text("接收 \(link.received) / 目标 \(link.rates[link.profile]) FPS").monospacedDigit()
+                        Spacer()
+                        Button("唤醒",systemImage:"sunrise") { link.wake() }
+                    }.font(.caption).padding(.horizontal,18).foregroundStyle(.white)
                     GeometryReader { g in
                         let scale = min(g.size.width/link.size.width,g.size.height/link.size.height)
                         let box = CGSize(width:link.size.width*scale,height:link.size.height*scale)
@@ -142,7 +148,8 @@ struct Home: View {
                         Menu {
                             Text(link.message)
                             Button("关闭安卓实体屏") { link.send(Data([10,0])) }
-                            Button("点亮安卓实体屏") { link.send(Data([10,1])) }
+                            Button("点亮并唤醒安卓") { link.wake() }
+                            Button("重新请求画面") { link.send(Data([17])) }
                         } label: { Image(systemName:"sun.max") }
                         Button { link.stop() } label: { Image(systemName:"xmark.circle.fill").foregroundStyle(.red) }.accessibilityLabel("断开")
                     }.font(.title2).padding(.horizontal,20).padding(.vertical,14).liquid(36).foregroundStyle(.white)
