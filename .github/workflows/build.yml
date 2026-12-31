@@ -20,7 +20,12 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: Vendor/boringssl
+          key: boring-ios-arm64-698c3e89-v1
       - run: |
+          bash prepare-ios.sh
           xcodebuild -version
           brew install xcodegen
           xcodegen generate

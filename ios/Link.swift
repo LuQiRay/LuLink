@@ -47,9 +47,9 @@ final class Link: ObservableObject {
     var lastCount: UInt32 = 0
     var frames = 0
     func recoverVideo() {
-        guard conn != nil else { return }
+        guard conn != nil || adb != nil else { return }
         repair = ProcessInfo.processInfo.systemUptime
-        health = "正在刷新画面"
+        health = adb == nil ? "正在刷新画面" : ""
         video.reset(keepImage:true)
         send(Data([17]))
     }
@@ -85,6 +85,7 @@ final class Link: ObservableObject {
     }
     let video = Video()
     var conn: NWConnection?
+    var adb: Wireless?
     var timer: Timer?
     var phase = "连接 Wi-Fi"
     var retries = 0
@@ -105,6 +106,7 @@ final class Link: ObservableObject {
         connect()
     }
     func stop() {
+        adb?.stop(); adb = nil
         epoch += 1
         timer?.invalidate()
         meter?.invalidate()
@@ -208,6 +210,7 @@ final class Link: ObservableObject {
         }
     }
     func send(_ d: Data) {
+        if let adb { adb.write(d); return }
         guard let c = conn else { return }
         if d.first == 2 || d.first == 0 { lastInput = ProcessInfo.processInfo.systemUptime }
         c.send(content:d,completion:.contentProcessed { [weak self,weak c] err in

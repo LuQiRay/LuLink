@@ -8,11 +8,16 @@ targets:
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: ios/ADB/ADBClient-Bridging-Header.h
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/Vendor/boringssl/include"]
+        LIBRARY_SEARCH_PATHS: ["$(SRCROOT)/Vendor/boringssl/lib"]
+        OTHER_LDFLAGS: ["-lssl","-lcrypto","-lc++"]
+        GCC_C_LANGUAGE_STANDARD: gnu11
         PRODUCT_BUNDLE_IDENTIFIER: dev.luqi.link
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: 0.2.1
-        CURRENT_PROJECT_VERSION: 6
+        MARKETING_VERSION: 0.3.0
+        CURRENT_PROJECT_VERSION: 7
     info:
       path: Info.plist
       properties:

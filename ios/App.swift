@@ -37,6 +37,7 @@ struct Scan: UIViewControllerRepresentable {
 
 struct Home: View {
     @StateObject var link = Link()
+    @AppStorage("directADB") var direct = true
     @State var scanning = false
     @State var down = false
     @Environment(\.scenePhase) var phase
@@ -99,9 +100,10 @@ struct Home: View {
                     Text("LuLink").font(.system(size:37,weight:.bold,design:.rounded))
                     Spacer()
                     Button(action:scanCode) { Image(systemName:"qrcode.viewfinder").font(.title2).frame(width:48,height:48).liquid(24) }
-                        .disabled(link.busy).accessibilityLabel("扫描配对码")
+                        .disabled(link.busy || direct).opacity(direct ? 0 : 1).accessibilityLabel("扫描配对码")
                 }
-                device
+                Picker("模式",selection:$direct) { Text("无线 ADB").tag(true); Text("LuLink 直连").tag(false) }.pickerStyle(.segmented).disabled(link.busy)
+                if direct { ADBPanel(link:link).padding(20).liquid(26) } else { device }
                 VStack(alignment:.leading,spacing:14) {
                     Label("画质",systemImage:"display").font(.headline)
                     Picker("目标帧率",selection:$link.profile) {
@@ -112,10 +114,10 @@ struct Home: View {
                     Text("目标 \(link.rates[link.profile]) FPS · 长边 \(link.profile == 0 ? 1280 : 1920) px · \(link.bitrate[link.profile]) Mbps")
                         .font(.footnote).foregroundStyle(.secondary)
                 }.padding(20).liquid(26)
-                Label("仅在同一 Wi-Fi 下连接。请配合安卓 0.2.1 使用。",systemImage:"lock.shield")
+                Label("仅在同一 Wi-Fi 下连接。ADB 模式无需启动安卓投屏服务。",systemImage:"lock.shield")
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal,6)
             }.padding(22)
-        }.background { background }
+        }.scrollDismissesKeyboard(.immediately).background { background }
         .confirmationDialog("移除已保存的配对？",isPresented:$confirm,titleVisibility:.visible) {
             Button("移除",role:.destructive){ link.forget() }
         }
@@ -154,7 +156,7 @@ struct Home: View {
                             Button("点亮并唤醒安卓") { link.wake() }
                             Text("安卓已发送 \(link.lastCount) 帧")
                             Button("重新请求画面") { link.recoverVideo() }
-                            Button("重新连接") { link.connect() }
+                            if link.adb == nil { Button("重新连接") { link.connect() } }
                         } label: { Image(systemName:"sun.max") }
                         Button { link.stop() } label: { Image(systemName:"xmark.circle.fill").foregroundStyle(.red) }.accessibilityLabel("断开")
                     }.font(.title2).padding(.horizontal,20).padding(.vertical,14).liquid(36).foregroundStyle(.white)

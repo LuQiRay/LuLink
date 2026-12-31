@@ -6,3 +6,7 @@ build/
 Info.plist
 Payload/
 android/src/main/assets/server.jar
+Vendor/
+ios/ADB/
+ios/Notices/
+ios/lulink.bin
