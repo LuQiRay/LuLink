@@ -1,6 +1,6 @@
 package dev.luqi.link;
 import android.content.*;
-import android.os.*;
+
 import android.security.keystore.*;
 import java.io.*;
 import java.net.URL;
@@ -27,6 +27,7 @@ final class Feishu {
   if(!url.matches("https://open[.]feishu[.]cn/open-apis/bot/v2/hook/[a-zA-Z0-9_-]{12,128}"))throw new IllegalArgumentException();
   Cipher aes=Cipher.getInstance("AES/GCM/NoPadding");aes.init(Cipher.ENCRYPT_MODE,key());
   String data=Base64.getEncoder().encodeToString(aes.doFinal((url+"\n"+sign).getBytes(StandardCharsets.UTF_8)));
+  Notices.disable(c);
   prefs(c).edit().putString("iv",Base64.getEncoder().encodeToString(aes.getIV())).putString("data",data).apply();
  }
  static String sign(String time,String secret)throws Exception{
@@ -34,15 +35,19 @@ final class Feishu {
   mac.init(new SecretKeySpec((time+"\n"+secret).getBytes(StandardCharsets.UTF_8),"HmacSHA256"));
   return Base64.getEncoder().encodeToString(mac.doFinal());
  }
- static boolean post(Context context,String body){
+ static boolean post(Context context,JSONObject msg){
+  return post(context,msg,prefs(context).getString("iv",""));
+ }
+ static boolean post(Context context,JSONObject msg,String expected){
+  if(msg==null)return false;
   HttpsURLConnection con=null;
   try{
    SharedPreferences p=prefs(context);
-   if(!p.contains("data"))return false;
+   if(!p.contains("data")||!expected.equals(p.getString("iv","")))return false;
    Cipher aes=Cipher.getInstance("AES/GCM/NoPadding");
    aes.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.getDecoder().decode(p.getString("iv",""))));
    String[] auth=new String(aes.doFinal(Base64.getDecoder().decode(p.getString("data",""))),StandardCharsets.UTF_8).split("\n",2);
-   JSONObject msg=new JSONObject().put("msg_type","text").put("content",new JSONObject().put("text",body));
+
    if(auth.length==2&&!auth[1].isEmpty()){
     String time=String.valueOf(System.currentTimeMillis()/1000);
     msg.put("timestamp",time).put("sign",sign(time,auth[1]));

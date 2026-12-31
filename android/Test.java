@@ -9,6 +9,13 @@ class Test{
   if(ok!=(expected!=null)||!hex.formatHex(b.toByteArray()).equals(ok?expected:""))throw new AssertionError(in);
  }
  public static void main(String[] a)throws Exception{
+  Rule r=new Rule();
+  if(!r.accept("a",1)||r.accept("a",30000)||!r.accept("a",30001))throw new AssertionError("duplicate");
+  if(!Rule.blocked("com.ss.android.lark")||!Rule.blocked("dev.luqi.link")||Rule.blocked("com.example.chat"))throw new AssertionError("source");
+  if(!Rule.sensitive("验证码")||!Rule.sensitive("OTP")||!Rule.sensitive("123456")||Rule.sensitive("快递已送达"))throw new AssertionError("privacy");
+  if(!Rule.current(true,"a","a","b","b",1)||Rule.current(false,"a","a","b","b",1)||
+    Rule.current(true,"a","c","b","b",1)||Rule.current(true,"a","a","b","c",1)||
+    Rule.current(true,"a","a","b","b",60001))throw new AssertionError("stale");
   if(!Hotspot.candidate("ap0")||!Hotspot.candidate("wlan1")||Hotspot.candidate("rmnet0")||Hotspot.candidate("tun0"))throw new AssertionError();
   Hotspot.parse("192.168.43.1");for(String ip:new String[]{"127.0.0.1","0.0.0.0","8.8.8.8","example.org","10.0.0.999"}){try{Hotspot.parse(ip);throw new AssertionError(ip);}catch(Exception expected){}}
   System.out.println("hotspot address validation passed");

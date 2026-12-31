@@ -14,6 +14,7 @@ public class Main extends Activity {
  final Handler h=new Handler(Looper.getMainLooper());
  ImageView qr;
  TextView watch;
+ NoticeSettings notices;
  TextView state,hint,main,pair,diag,network;
  String last="",previous="";
  boolean show;
@@ -66,7 +67,7 @@ public class Main extends Activity {
    box.setPadding(i.left+dp(20),i.top+dp(26),i.right+dp(20),i.bottom+dp(26));return w;
   });
   label(box,"LuLink",35,ink).setTypeface(Typeface.DEFAULT_BOLD);
-  label(box,"局域网控制   /   安卓端  0.3.1",14,muted).setPadding(0,0,0,dp(24));
+  label(box,"局域网控制   /   安卓端  0.3.2",14,muted).setPadding(0,0,0,dp(24));
   LinearLayout top=block(box,soft);
   state=label(top,"",23,blue);state.setTypeface(Typeface.DEFAULT_BOLD);
   hint=label(top,"",14,muted);hint.setPadding(0,dp(2),0,dp(18));
@@ -90,12 +91,13 @@ public class Main extends Activity {
   });
   label(bot,"iPhone 无线 ADB 模式不需要电脑。仅监测模式不会打开 48217。保存后开启服务，网络或端口变化时推送局域网地址、端口、电量和锁屏状态。",13,muted);
   button(bot,"配置飞书机器人",blue,()->configureBot());
-  button(bot,"发送测试消息",blue,()->{
+  button(bot,"发送网络测试卡片",blue,()->{
    if(!Feishu.prefs(this).contains("data")){configureBot();return;}
-   String msg=NetworkWatch.message(this,NetworkWatch.summary,Host.address.isEmpty()?"未监听":Host.address+":48217","");
+   org.json.JSONObject msg=NetworkWatch.message(this,NetworkWatch.summary,Host.address.isEmpty()?"未监听":Host.address+":48217","",true);
    Feishu.result="正在发送";
-   new Thread(()->Feishu.post(getApplicationContext(),"测试 · "+msg)).start();
+   new Thread(()->Feishu.post(getApplicationContext(),msg)).start();
   });
+  notices=new NoticeSettings(this,box);
   LinearLayout nearby=block(box,card);
   label(nearby,"连接 iPhone",19,ink).setTypeface(Typeface.DEFAULT_BOLD);
   network=label(nearby,"",14,muted);
@@ -130,7 +132,7 @@ public class Main extends Activity {
   label(settings,"连接诊断",18,ink).setTypeface(Typeface.DEFAULT_BOLD);
   diag=label(settings,"",14,muted);diag.setTextIsSelectable(true);
   button(settings,"复制诊断信息",blue,()->{
-   getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("LuLink","LuLink 0.3.1 · "+Build.MODEL+" · Android "+Build.VERSION.RELEASE+"\n"+diag.getText()));
+   getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("LuLink","LuLink 0.3.2 · "+Build.MODEL+" · Android "+Build.VERSION.RELEASE+"\n"+diag.getText()));
    Toast.makeText(this,"已复制，不含配对码",Toast.LENGTH_SHORT).show();
   });
   label(settings,"如果切到后台后画面暂停，请在澎湃 OS 的应用信息中检查省电策略，允许 LuLink 后台运行。",14,muted);
@@ -172,7 +174,7 @@ public class Main extends Activity {
    field.setSingleLine();field.setInputType(129);field.setSaveEnabled(false);field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);l.addView(field);
   }
   AlertDialog d=new AlertDialog.Builder(this).setTitle("飞书通知").setMessage("只填写自己信任的群机器人，保存将替换原配置。不会发送配对码或密钥。").setView(l)
-   .setNegativeButton("取消",null).setNeutralButton("清除配置",(x,y)->{Feishu.prefs(this).edit().clear().apply();Feishu.result="";})
+   .setNegativeButton("取消",null).setNeutralButton("清除配置",(x,y)->{Notices.disable(this);Feishu.prefs(this).edit().clear().apply();Feishu.result="";})
    .setPositiveButton("保存",null).create();
   d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   d.show();
@@ -184,7 +186,7 @@ public class Main extends Activity {
  }
  public void onResume(){super.onResume();previous="";refresh();}
  public void onPause(){h.removeCallbacksAndMessages(null);show=false;qr.setImageDrawable(null);last="";getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);super.onPause();}
- void refresh(){render();h.postDelayed(this::refresh,400);}
+ void refresh(){notices.refresh();render();h.postDelayed(this::refresh,400);}
  void render(){
   String s=Host.status,e=Host.error;
   boolean on=Host.running,ready=on&&!Host.code.isEmpty(),busy=s.startsWith("已认证")||s.startsWith("正在控制");

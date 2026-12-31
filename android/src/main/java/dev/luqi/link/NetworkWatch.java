@@ -98,17 +98,16 @@ final class NetworkWatch {
    boolean ok=false;
    try{
     if(!closed&&config.equals(Feishu.prefs(service).getString("iv","")))
-     ok=Feishu.post(service,message(service,info,direct,oldAddress));
+     ok=Feishu.post(service,message(service,info,direct,oldAddress,false),config);
     if(ok)oldAddress=endpoint;
    }finally{changes.finish(event,ok);}
   });
  }
- static String message(Context c,String info,String direct,String old){
+ static org.json.JSONObject message(Context c,String info,String direct,String old,boolean test){
   int pct=c.getSystemService(BatteryManager.class).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
-  return "LuLink · "+Build.MODEL+" / Android "+Build.VERSION.RELEASE+"\n"+info+
-   (old.isEmpty()?"":"\n上次："+old)+"\nLuLink 直连："+direct+"\n电量 "+pct+"% · "+
-   (c.getSystemService(PowerManager.class).isInteractive()?"亮屏":"息屏")+" · "+
-   (c.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()?"已锁定":"未锁定")+"\n"+
-   new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.ROOT).format(new Date());
+  String screen=(c.getSystemService(PowerManager.class).isInteractive()?"亮屏":"息屏")+" · "+
+   (c.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()?"已锁定":"未锁定");
+  try{return Cards.network(info,direct,old,Build.MODEL+" / Android "+Build.VERSION.RELEASE,pct<0?"未知":pct+"%",screen,System.currentTimeMillis(),test);}
+  catch(Exception e){Feishu.result="卡片生成失败";return null;}
  }
 }
