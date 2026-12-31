@@ -40,40 +40,88 @@ struct Home: View {
     @State var scanning = false
     @State var down = false
     @Environment(\.scenePhase) var phase
-    var body: some View {
+    @State var confirm = false
+    private var background: some View {
         ZStack {
-            LinearGradient(colors:[Color(red:0.03,green:0.09,blue:0.18),Color(red:0.04,green:0.23,blue:0.27)],startPoint:.topLeading,endPoint:.bottomTrailing).ignoresSafeArea()
-            if link.size == .zero {
-                ScrollView {
-                    VStack(alignment:.leading,spacing:23) {
-                        Text("LuLink").font(.largeTitle.bold())
-                        Text("局域网控制  /  0.1.0").foregroundStyle(.secondary)
-                        VStack(alignment:.leading,spacing:18) {
-                            Image(systemName:"iphone.radiowaves.left.and.right").font(.largeTitle).foregroundStyle(.mint)
-                            Text(link.pair?.host ?? "添加安卓设备").font(.title2.bold())
-                            Text(link.message).font(.callout)
-                            if link.busy {
-                                ProgressView()
-                                Button("取消连接") { link.stop() }
-                            } else {
-                                Picker("画质",selection:$link.hd) {
-                                    Text("流畅 · 30 fps").tag(false)
-                                    Text("高清 · 60 fps").tag(true)
-                                }.pickerStyle(.segmented)
-                                if link.pair != nil {
-                                    Button("连接设备") { link.connect() }.buttonStyle(.borderedProminent)
-                                    Button("移除此设备",role:.destructive) { link.forget() }
-                                }
-                                Button { Task {
-                                    let granted = await AVCaptureDevice.requestAccess(for:.video)
-                                    if granted && DataScannerViewController.isSupported && DataScannerViewController.isAvailable { scanning = true }
-                                    else { link.message = "请检查相机权限及设备扫码支持" }
-                                } } label: { Label("扫描安卓配对码",systemImage:"qrcode.viewfinder") }
-                            }
-                        }.frame(maxWidth:.infinity,alignment:.leading).padding(24).background(.thinMaterial,in:RoundedRectangle(cornerRadius:26))
-                        Text("只扫描你自己设备上的配对码。关闭安卓端服务可随时中断控制。").font(.footnote).foregroundStyle(.secondary)
-                    }.padding(25)
+            Color(uiColor:.systemGroupedBackground)
+            Circle().fill(.cyan.opacity(0.38)).frame(width:350).blur(radius:70).offset(x:-130,y:-260)
+            Circle().fill(.indigo.opacity(0.36)).frame(width:360).blur(radius:85).offset(x:160,y:-90)
+            Circle().fill(.mint.opacity(0.28)).frame(width:250).blur(radius:70).offset(x:80,y:300)
+        }.ignoresSafeArea().allowsHitTesting(false)
+    }
+    private func scanCode() {
+        Task {
+            let granted = await AVCaptureDevice.requestAccess(for:.video)
+            if granted && DataScannerViewController.isSupported && DataScannerViewController.isAvailable { scanning = true }
+            else { link.message = "请检查相机权限及设备扫码支持" }
+        }
+    }
+    private var device: some View {
+        VStack(spacing:18) {
+            HStack {
+                Label(link.pair == nil ? "尚未配对" : "已保存设备",systemImage:"wifi")
+                    .font(.subheadline.weight(.medium))
+                Spacer()
+                if link.pair != nil && !link.busy {
+                    Menu {
+                        Button("重新扫码",systemImage:"qrcode.viewfinder",action:scanCode)
+                        Button("移除设备",systemImage:"trash",role:.destructive) { confirm = true }
+                    } label: { Image(systemName:"ellipsis.circle").font(.title2).frame(width:44,height:44) }
                 }
+            }
+            Image(systemName:"iphone.radiowaves.left.and.right")
+                .font(.system(size:46,weight:.light)).foregroundStyle(.white)
+                .frame(width:100,height:100)
+                .background(LinearGradient(colors:[.cyan,.blue,.indigo],startPoint:.topLeading,endPoint:.bottomTrailing),in:Circle())
+                .shadow(color:.blue.opacity(0.26),radius:17,y:9)
+                .symbolEffect(.pulse,isActive:link.busy)
+            VStack(spacing:9) {
+                Text(link.pair == nil ? "连接安卓手机" : "我的 Android").font(.title2.bold())
+                if let p = link.pair { Text(p.host).font(.callout.monospacedDigit()).foregroundStyle(.secondary) }
+                Text(link.message).font(.subheadline).multilineTextAlignment(.center).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+            }
+            if link.busy { ProgressView().tint(.blue) }
+            Button {
+                if link.busy { link.stop() }
+                else if link.pair == nil { scanCode() }
+                else { link.connect() }
+            } label: {
+                Label(link.busy ? "取消连接" : (link.pair == nil ? "扫描配对码" : "连接设备"),
+                      systemImage:link.busy ? "xmark" : (link.pair == nil ? "qrcode.viewfinder" : "play.fill"))
+                    .font(.headline).frame(maxWidth:.infinity).padding(.vertical,8)
+            }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.blue)
+        }.padding(22).liquid(32)
+    }
+    private var dashboard: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:20) {
+                HStack {
+                    Text("LuLink").font(.system(size:37,weight:.bold,design:.rounded))
+                    Spacer()
+                    Button(action:scanCode) { Image(systemName:"qrcode.viewfinder").font(.title2).frame(width:48,height:48).liquid(24) }
+                        .disabled(link.busy).accessibilityLabel("扫描配对码")
+                }
+                device
+                VStack(alignment:.leading,spacing:14) {
+                    Label("画质",systemImage:"display").font(.headline)
+                    Picker("画质",selection:$link.hd) {
+                        Text("流畅 · 30 fps").tag(false)
+                        Text("高清 · 60 fps").tag(true)
+                    }.pickerStyle(.segmented).disabled(link.busy)
+                    Text(link.hd ? "长边 1920 像素 · 8 Mbps" : "长边 1280 像素 · 3.5 Mbps")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }.padding(20).liquid(26)
+                Label("仅在同一 Wi-Fi 下连接。首次使用 0.1.2 请重新扫码。",systemImage:"lock.shield")
+                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal,6)
+            }.padding(22)
+        }.background { background }
+        .confirmationDialog("移除已保存的配对？",isPresented:$confirm,titleVisibility:.visible) {
+            Button("移除",role:.destructive){ link.forget() }
+        }
+    }
+    var body: some View {
+        Group {
+            if link.size == .zero { dashboard
             } else {
                 VStack(spacing:6) {
                     GeometryReader { g in
@@ -97,14 +145,29 @@ struct Home: View {
                             Button("点亮安卓实体屏") { link.send(Data([10,1])) }
                         } label: { Image(systemName:"sun.max") }
                         Button { link.stop() } label: { Image(systemName:"xmark.circle.fill").foregroundStyle(.red) }.accessibilityLabel("断开")
-                    }.font(.title2).padding(12).background(.regularMaterial,in:Capsule())
-                }.background(Color.black)
+                    }.font(.title2).padding(.horizontal,20).padding(.vertical,14).liquid(36).foregroundStyle(.white)
+                }.background(Color.black.ignoresSafeArea()).environment(\.colorScheme,.dark)
             }
-        }.preferredColorScheme(.dark).tint(.mint)
+        }.tint(.primary)
         .sheet(isPresented:$scanning) {
             Scan { raw in scanning = false; link.scan(raw) }
         }
         .onChange(of:link.size) { _,s in down = false; UIApplication.shared.isIdleTimerDisabled = s != .zero }
         .onChange(of:phase) { _,p in if p == .background { link.stop() } }
+    }
+}
+
+private extension View {
+    @ViewBuilder func liquid(_ radius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius:radius,style:.continuous)
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular,in:shape)
+        } else {
+            self.background(.ultraThinMaterial,in:shape).overlay(shape.stroke(.white.opacity(0.38),lineWidth:0.8))
+        }
+        #else
+        self.background(.ultraThinMaterial,in:shape).overlay(shape.stroke(.white.opacity(0.38),lineWidth:0.8))
+        #endif
     }
 }

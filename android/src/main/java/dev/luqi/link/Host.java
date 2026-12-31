@@ -5,6 +5,7 @@ import android.net.*;
 import android.os.IBinder;
 
 import java.io.*;
+import javax.net.ssl.*;
 import java.net.*;
 import java.security.*;
 import java.util.*;
@@ -82,7 +83,7 @@ public class Host extends Service {
    if(lan==null)throw new IOException("请连接分配了私有 IPv4 的 Wi-Fi，检查应用联网权限");
    InetAddress ip=lan.getAddress();
    int prefix=lan.getPrefixLength();
-   step("加载设备证书");
+   step("验证设备证书与 TLS 握手");
    Identity id=Identity.open();
    step("读取配对密钥");
    SharedPreferences p=getSharedPreferences("auth",0);
@@ -91,7 +92,8 @@ public class Host extends Service {
    else secret=Base64.getDecoder().decode(p.getString("key",""));
    String addr=ip.getHostAddress();
    step("监听端口 48217");
-   try(ServerSocket ss=id.context.getServerSocketFactory().createServerSocket()){
+   try(SSLServerSocket ss=(SSLServerSocket)id.context.getServerSocketFactory().createServerSocket()){
+    ss.setEnabledProtocols(Identity.protocols);
     ss.setReuseAddress(true);
     ss.bind(new InetSocketAddress(ip,48217),3);
     address=addr;
@@ -99,7 +101,8 @@ public class Host extends Service {
     code="L1|"+addr+"|"+b64(MessageDigest.getInstance("SHA-256").digest(id.cert.getEncoded()))+"|"+b64(secret);
     update("等待 iPhone · "+addr);
     while(live){
-     try(Socket s=ss.accept()){
+     stage="接收连接";
+     try(SSLSocket s=(SSLSocket)ss.accept()){
       client=s;if(!live)return;
       byte[] peer=s.getInetAddress().getAddress(),self=ip.getAddress();
       if(!lan.equals(addressOf(cm,net)))throw new NoRouteToHostException("Wi-Fi 已变化，请重启控制");
@@ -107,15 +110,20 @@ public class Host extends Service {
       boolean ok=true;
       for(int j=0;j<prefix;j++)if(((peer[j/8]^self[j/8])&(128>>(j%8)))!=0)ok=false;
       if(!ok)continue;
-      s.setSoTimeout(5000);s.setTcpNoDelay(true);
+      stage="TLS 握手";
+      s.setSoTimeout(15000);s.setTcpNoDelay(true);
+      s.startHandshake();
+      stage="配对验证";
       DataInputStream in=new DataInputStream(s.getInputStream());
       byte[] key=new byte[32];in.readFully(key);
-      if(!MessageDigest.isEqual(key,secret)||!live)continue;
+      if(!MessageDigest.isEqual(key,secret)||!live)throw new IOException("请重新扫码");
       int quality=in.readUnsignedByte();
       s.setSoTimeout(18000);update("已认证 · 等待 Root 服务");
-      relay(s,in,quality);
+      stage="启动投屏";
+      if(quality==2||quality==3)s.getOutputStream().write(new byte[]{65,85,84,72});
+      relay(s,in,quality&1);
      }catch(NoRouteToHostException e){stage="检查 Wi-Fi";throw e;}
-     catch(Exception e){if(live)update("等待重连 · "+detail(e));}
+     catch(Exception e){if(live)update("等待重连 · "+stage+" · "+detail(e));}
     }
    }
   }catch(Exception e){
@@ -141,7 +149,7 @@ public class Host extends Service {
     .redirectErrorStream(true).redirectOutput(new File("/dev/null")).start();
    ScheduledFuture<?> limit=timer.schedule(()->{close(server);close(s);proc.destroy();},40,TimeUnit.SECONDS);
    try(LocalSocket video=accept(server);LocalSocket control=accept(server)){
-    limit.cancel(false);update("正在控制 · "+s.getInetAddress().getHostAddress());
+    limit.cancel(false);stage="视频传输";update("正在控制 · "+s.getInetAddress().getHostAddress());
     new Thread(()->{
      try{byte[] buf=new byte[32768];int n;InputStream v=video.getInputStream();OutputStream out=s.getOutputStream();
       while((n=v.read(buf))>0)out.write(buf,0,n);

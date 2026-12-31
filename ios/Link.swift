@@ -26,6 +26,8 @@ struct Pair {
     }
 }
 
+private final class PinResult { var error: String? }
+
 final class Link: ObservableObject {
     @Published var pair = Pair.load()
     @Published var message = "连接同一 Wi-Fi，在安卓端开启控制"
@@ -35,6 +37,7 @@ final class Link: ObservableObject {
     let video = Video()
     var conn: NWConnection?
     var timer: Timer?
+    var phase = "连接 Wi-Fi"
     var retries = 0
     var epoch = 0
     func forget() {
@@ -62,10 +65,10 @@ final class Link: ObservableObject {
         busy = false
         message = "已断开"
     }
-    func fail(_ c: NWConnection) {
+    func fail(_ c: NWConnection, _ reason: String = "对端关闭连接", retryable: Bool = true) {
         guard c === conn else { return }
         stop()
-        guard retries < 2 else { message = "连接失败，请检查地址、Root 授权和 Wi-Fi"; return }
+        guard retryable, retries < 2 else { message = phase + " · " + reason; return }
         retries += 1
         busy = true
         message = "正在重连（\(retries)/2）"
@@ -79,15 +82,22 @@ final class Link: ObservableObject {
         stop()
         if !retry { retries = 0 }
         busy = true
-        message = "正在连接，请留意安卓 Root 授权"
+        phase = "连接与 TLS 握手"
+        message = "正在验证安卓设备证书"
         let tls = NWProtocolTLS.Options()
-        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, trust, done in
-            let t = sec_trust_copy_ref(trust).takeRetainedValue()
-            guard let chain = SecTrustCopyCertificateChain(t) as? [SecCertificate], let cert = chain.first else { done(false); return }
-            done(Data(SHA256.hash(data:SecCertificateCopyData(cert) as Data)) == p.pin)
-        }, .global())
+        sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv12)
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
+        let pin = PinResult()
+        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, trust, done in
+            let t = sec_trust_copy_ref(trust).takeRetainedValue()
+            guard let cert = SecTrustGetCertificateAtIndex(t, 0) else {
+                pin.error = "无法读取证书，请更新安卓端"; done(false); return
+            }
+            let matches = Data(SHA256.hash(data: SecCertificateCopyData(cert) as Data)) == p.pin
+            if !matches { pin.error = "证书已变化，请重新扫描安卓配对码" }
+            done(matches)
+        }, .main)
         let parameters = NWParameters(tls:tls,tcp:tcp)
         parameters.requiredInterfaceType = .wifi
         let c = NWConnection(host:NWEndpoint.Host(p.host),port:48217,using:parameters)
@@ -96,18 +106,33 @@ final class Link: ObservableObject {
             guard let self, let c, c === self.conn else { return }
             switch state {
             case .ready:
-                self.send(p.key + Data([self.hd ? 1 : 0]))
+                self.phase = "配对验证"
+                self.message = "已建立加密连接，正在验证配对"
+                self.send(p.key + Data([self.hd ? 3 : 2]))
                 self.timer = Timer.scheduledTimer(withTimeInterval:5,repeats:true) { [weak self] _ in self?.send(Data([255])) }
-                self.read(c,4) { header in
-                    if header == Data("h264".utf8) { self.next(c) } else { self.fail(c) }
-                }
-            case .failed(_): self.fail(c)
+                self.header(c)
+            case .waiting(let e): self.message = "等待局域网 · " + e.localizedDescription
+            case .failed(let e):
+                self.fail(c, pin.error ?? String(describing:e), retryable:pin.error == nil)
             default: break
             }
         }
         c.start(queue:.main)
         DispatchQueue.main.asyncAfter(deadline:.now()+48) { [weak self,weak c] in
-            if let self, let c, c === self.conn, self.size == .zero { self.fail(c) }
+            if let self, let c, c === self.conn, self.size == .zero { self.fail(c,"连接超时") }
+        }
+    }
+    func header(_ c: NWConnection) {
+        read(c,4) { [self] header in
+            if header == Data("AUTH".utf8) && phase == "配对验证" {
+                phase = "启动投屏"
+                message = "配对成功，等待安卓端启动投屏"
+                self.header(c)
+            } else if header == Data("h264".utf8) {
+                phase = "接收视频"
+                message = "正在接收首帧"
+                next(c)
+            } else { fail(c,"无法识别视频格式") }
         }
     }
     func send(_ d: Data) {
@@ -117,10 +142,17 @@ final class Link: ObservableObject {
         })
     }
     func read(_ c: NWConnection,_ n: Int,_ body: @escaping (Data)->Void) {
-        c.receive(minimumIncompleteLength:n,maximumLength:n) { [weak self] d,_,_,_ in
+        receive(c,n,Data(),body)
+    }
+    private func receive(_ c: NWConnection,_ n: Int,_ partial: Data,_ body: @escaping (Data)->Void) {
+        c.receive(minimumIncompleteLength:1,maximumLength:n-partial.count) { [weak self] d,_,end,error in
             guard let self, c === self.conn else { return }
-            guard let d, d.count == n else { self.fail(c); return }
-            body(d)
+            var buffer = partial
+            if let d { buffer.append(d) }
+            if buffer.count == n { body(buffer); return }
+            if let error { self.fail(c,String(describing:error)); return }
+            if end || d?.isEmpty != false { self.fail(c); return }
+            self.receive(c,n,buffer,body)
         }
     }
     func next(_ c: NWConnection) {
