@@ -1,0 +1,8 @@
+build/
+*.p12
+*.ipa
+*.apk
+*.xcodeproj/
+Info.plist
+Payload/
+android/src/main/assets/server.jar

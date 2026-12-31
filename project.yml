@@ -1,0 +1,21 @@
+name: LuLink
+targets:
+  LuLink:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [ios]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.luqi.link
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+    info:
+      path: Info.plist
+      properties:
+        UILaunchScreen: {}
+        NSCameraUsageDescription: 扫描自己安卓手机上的配对二维码
+        NSLocalNetworkUsageDescription: 通过本地 Wi-Fi 与已配对的安卓手机通信
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

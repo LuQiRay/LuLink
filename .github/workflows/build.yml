@@ -1,0 +1,33 @@
+name: LuLink
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: bash android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LuLink-Android
+          path: android/build/LuLink-0.1.0.apk
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -project LuLink.xcodeproj -scheme LuLink -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/LuLink.app Payload/
+          zip -qr LuLink-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LuLink-iOS-unsigned
+          path: LuLink-unsigned.ipa
