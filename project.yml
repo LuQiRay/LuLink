@@ -15,6 +15,8 @@ targets:
     info:
       path: Info.plist
       properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}
         NSCameraUsageDescription: 扫描自己安卓手机上的配对二维码
         NSLocalNetworkUsageDescription: 通过本地 Wi-Fi 与已配对的安卓手机通信

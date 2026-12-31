@@ -18,9 +18,9 @@
 
 ## 构建
 
-仓库根目录应直接包含 project.yml、android、ios 和隐藏的 .github/workflows/build.yml。推送或手动触发 LuLink 工作流，从 Artifacts 下载。工作流尚未在 GitHub 运行。
+仓库根目录应直接包含 project.yml、android、ios 和隐藏的 .github/workflows/build.yml。推送或手动触发 LuLink 工作流，从 Artifacts 下载。双端工作流已在 GitHub 构建通过。
 
-- iOS 在 macOS 上安装 Xcode 和 XcodeGen，运行 xcodegen generate 后打开 LuLink.xcodeproj，选择自己的签名团队并修改 Bundle ID 即可构建。工作流输出 LuLink-unsigned.ipa，需用自己的证书或 SideStore 签名。当前仅检查了 Swift 语法，未完成 Xcode 类型检查。
+- iOS 在 macOS 上安装 Xcode 和 XcodeGen，运行 xcodegen generate 后打开 LuLink.xcodeproj，选择自己的签名团队并修改 Bundle ID 即可构建。工作流输出 LuLink-unsigned.ipa，需用自己的证书或 SideStore 签名。已通过 Xcode 编译，未进行真机联调。
 - 安卓使用 Linux x86_64、Java 21、curl、zip、unzip 和 Python 3，运行 bash android/build.sh。工具下载后按 hashes 校验。构建会跑 8 项控制协议测试，生成并验证测试签名 APK。签名文件在 android/build/debug.p12，勿上传。不同临时环境的签名不同，无法直接覆盖安装。卸载会清除配对数据。
 - 首测顺序为扫码、Root 授权、首帧、四角点击、旋转、长按滑动、熄屏和恢复、断网重连、撤销后拒绝旧凭据。请在非敏感页面测试。
 
