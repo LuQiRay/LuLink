@@ -16,8 +16,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.luqi.link
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: 0.3.1
-        CURRENT_PROJECT_VERSION: 8
+        MARKETING_VERSION: 0.3.3
+        CURRENT_PROJECT_VERSION: 10
     info:
       path: Info.plist
       properties:
@@ -26,5 +26,6 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen: {}
         NSCameraUsageDescription: 扫描自己安卓手机上的配对二维码
+        NSBonjourServices: ["_adb-tls-connect._tcp"]
         NSLocalNetworkUsageDescription: 通过本地 Wi-Fi 与已配对的安卓手机通信
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

@@ -7,6 +7,7 @@ struct Fullscreen: View {
     @State private var collapsed = false
     @State private var down = false
     @GestureState private var drag: CGFloat = 0
+    @State private var unlockHelp = false
     @State private var stats = false
 
     private func action(_ icon:String,_ name:String,_ perform:@escaping ()->Void) -> some View {
@@ -27,6 +28,7 @@ struct Fullscreen: View {
                     Text("接收 \(link.received) FPS")
                     Button(fill ? "显示完整画面" : "铺满屏幕"){ fill.toggle() }
                     Button(stats ? "隐藏帧率" : "显示帧率"){stats.toggle()}
+                    Button("锁屏黑屏帮助"){unlockHelp = true}
                     Button("唤醒安卓"){link.wake()}
                     Button("关闭安卓实体屏"){link.send(Data([10,0]))}
                     Button("刷新画面"){link.recoverVideo()}
@@ -83,6 +85,13 @@ struct Fullscreen: View {
                             if travel>0 {offset = min(1,max(0,offset+Double(v.translation.height/travel)))}
                         }).position(x:w>h ? 75 : 29,y:center)
             }.frame(width:w,height:h).clipped().onChange(of:box){_,_ in down=false}
+        }
+        .alert("锁屏时画面变黑",isPresented:$unlockHelp) {
+            Button("唤醒安卓"){link.wake()}
+            Button("已在安卓解锁，刷新画面"){link.recoverVideo()}
+            Button("关闭",role:.cancel){}
+        } message: {
+            Text("系统可能隐藏密码界面。请在安卓本机解锁，再刷新画面。LuLink 不会读取或保存锁屏密码。")
         }
         .ignoresSafeArea().statusBarHidden(true).persistentSystemOverlays(.hidden)
         .environment(\.colorScheme,.dark)

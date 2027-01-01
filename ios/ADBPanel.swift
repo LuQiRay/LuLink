@@ -5,12 +5,38 @@ struct ADBPanel: View {
     let scan: () -> Void
     @AppStorage("address") var host = ""
     @AppStorage("tlsPort") var port = ""
+    @StateObject private var discovery = Discovery()
+    @Environment(\.scenePhase) private var phase
+    @AppStorage("autoTLS") private var auto = true
+    private func refresh() {
+        if auto && phase == .active && !link.busy { discovery.start() }
+        else { discovery.stop() }
+    }
+    private func updatePort() {
+        let matches = discovery.targets.filter {$0.host == host}
+        if auto && !link.busy && matches.count == 1 { port = String(matches[0].port) }
+    }
     @State var pairing = ""
     @State var code = ""
     @State var working = false
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             Label("无线调试",systemImage:"wifi").font(.headline)
+            Toggle("自动发现连接端口",isOn:$auto).disabled(link.busy)
+            if auto && !link.busy {
+                HStack {
+                    Text(discovery.error ? "发现失败，请检查本地网络权限" : discovery.targets.isEmpty ? "正在查找无线调试设备…" : "选择设备 · 同一 IP 自动更新端口")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("刷新"){refresh()}
+                }
+                ForEach(discovery.targets,id:\.self) { t in
+                    Button { host = t.host; port = String(t.port) } label: {
+                        Label(t.label,systemImage:t.host == host && String(t.port) == port ? "checkmark.circle.fill" : "iphone")
+                    }
+                }
+                Text("请核对安卓地址。未发现时可手动填写。").font(.caption).foregroundStyle(.secondary)
+            }
             TextField("安卓 Wi-Fi IP",text:$host).keyboardType(.decimalPad)
             TextField("连接端口 · 无线调试主页",text:$port).keyboardType(.numberPad)
             DisclosureGroup("首次配对") {
@@ -42,5 +68,12 @@ struct ADBPanel: View {
             }.buttonStyle(.borderedProminent).tint(.blue).disabled(working)
             Text("仅配对自己的设备。授权包括系统调试权限，可在安卓无线调试中撤销。").font(.footnote).foregroundStyle(.secondary)
         }.textFieldStyle(.roundedBorder)
+        .onAppear {refresh()}
+        .onDisappear {discovery.stop()}
+        .onChange(of:phase) {_,_ in refresh()}
+        .onChange(of:auto) {_,_ in refresh()}
+        .onChange(of:link.busy) {_,_ in refresh()}
+        .onChange(of:discovery.targets) {_,_ in updatePort()}
+        .onChange(of:host) {_,_ in updatePort()}
     }
 }
