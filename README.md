@@ -1,4 +1,4 @@
-# LuLink Android 0.3.2 · iOS 0.3.3
+# LuLink Android 0.3.2 · iOS 0.3.4
 
 ## 飞书应用通知卡片
 
