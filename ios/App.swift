@@ -41,6 +41,8 @@ struct Home: View {
     @State var scanning = false
     @Environment(\.scenePhase) var phase
     @State var confirm = false
+    @State var secret = ""
+    @State var secretNote = ""
     private var background: some View {
         ZStack {
             Color(uiColor:.systemGroupedBackground)
@@ -113,6 +115,7 @@ struct Home: View {
                     Text("目标 \(link.rates[link.profile]) FPS · 长边 \(link.profile == 0 ? 1280 : 1920) px · \(link.bitrate[link.profile]) Mbps")
                         .font(.footnote).foregroundStyle(.secondary)
                 }.padding(20).liquid(26)
+                lockCard
                 Label("仅在同一 Wi-Fi 下连接。ADB 模式无需启动安卓投屏服务。",systemImage:"lock.shield")
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal,6)
             }.padding(22)
@@ -120,6 +123,29 @@ struct Home: View {
         .confirmationDialog("移除已保存的配对？",isPresented:$confirm,titleVisibility:.visible) {
             Button("移除",role:.destructive){ link.forget() }
         }
+    }
+    private var lockCard: some View {
+        VStack(alignment:.leading,spacing:12) {
+            Label("锁屏密码",systemImage:"lock.rotation").font(.headline)
+            Text("安卓进入密码锁屏后画面为黑屏。密码只保存在本机钥匙串，仅用于锁屏时自动代输；支持 1–64 位 ASCII 字符，不支持图案锁。")
+                .font(.footnote).foregroundStyle(.secondary)
+            SecureField(link.hasPassword ? "已保存 · 输入新密码可替换" : "安卓锁屏密码",text:$secret)
+                .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.password)
+            HStack(spacing:12) {
+                Button(link.hasPassword ? "替换" : "保存") {
+                    if link.saveSecret(secret) { secret = ""; secretNote = "已保存到本机钥匙串" }
+                    else { secretNote = "需为 1–64 位 ASCII 字符密码" }
+                }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(secret.isEmpty)
+                if link.hasPassword {
+                    Button("清除",role:.destructive) { link.clearSecret(); secretNote = "已清除" }
+                        .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                }
+                Spacer()
+            }
+            Toggle("锁屏时自动输入密码（LuLink 直连）",isOn:$link.autoUnlock).disabled(!link.hasPassword)
+            Text(secretNote.isEmpty ? "无线 ADB 模式不回报锁屏状态：连接后在画面菜单点「输入密码解锁」。" : secretNote)
+                .font(.footnote).foregroundStyle(.secondary)
+        }.padding(20).liquid(26)
     }
     var body: some View {
         Group {

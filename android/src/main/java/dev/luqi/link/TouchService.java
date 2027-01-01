@@ -17,8 +17,9 @@ public class TouchService extends AccessibilityService implements Controls.Input
  public void onInterrupt(){}
  private boolean locked(){return getSystemService(KeyguardManager.class).isKeyguardLocked();}
  public void key(int k){
-  if(!locked()&&!performGlobalAction(k==3?GLOBAL_ACTION_HOME:k==4?GLOBAL_ACTION_BACK:GLOBAL_ACTION_RECENTS))
-    Host.lastIssue="系统拒绝导航操作";
+  if(locked())return;
+  int action=k==3?GLOBAL_ACTION_HOME:k==4?GLOBAL_ACTION_BACK:k==187?GLOBAL_ACTION_RECENTS:0;
+  if(action!=0&&!performGlobalAction(action))Host.lastIssue="系统拒绝导航操作";
  }
  public void touch(int a,int x,int y,int w,int h){
   if(locked()){path=null;return;}

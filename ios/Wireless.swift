@@ -42,7 +42,7 @@ final class Wireless {
             withUnsafeBytes(of:&v){raw.append(contentsOf:$0)}
         }
         switch b.first {
-        case 0 where b.count == 2 && [3,4,187,224].contains(b[1]):
+        case 0 where b.count == 2 && [3,4,187,224,66,82].contains(b[1]):
             for a:UInt8 in [0,1] {
                 raw.append(contentsOf:[0,a]); put(UInt32(b[1])); put(UInt64(0))
             }
@@ -50,6 +50,10 @@ final class Wireless {
             raw.append(contentsOf:[2,b[1]]); put(Int64(-2))
             for i in [2,4] { put(UInt32(b[i])*256+UInt32(b[i+1])) }
             raw.append(contentsOf:b[6...9]); put(UInt16(b[1] == 1 ? 0 : 65535)); put(UInt64(0))
+        case 3 where b.count >= 4:
+            let n = Int(b[2]) << 8 | Int(b[3])
+            guard n > 0, n <= 64, b.count == 4 + n, b[4...].allSatisfy({ (32...126).contains($0) }) else { return }
+            raw.append(3); put(UInt32(n)); raw.append(contentsOf:b[4...])
         case 10 where b.count == 2, 17 where b.count == 1: raw = packet
         default: return
         }

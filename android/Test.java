@@ -24,7 +24,7 @@ class Test{
    public void key(int k){events.append("K"+k);}
    public void touch(int a,int x,int y,int w,int h){events.append("T"+a+","+x+","+y);}
   };
-  for(String hex:new String[]{"0003","0004","00bb","02000001000204380780","02020005000604380780","02010007000804380780","00e0","0a00","02000438000104380780","11"}){
+  for(String hex:new String[]{"0003","0004","00bb","02000001000204380780","02020005000604380780","02010007000804380780","00e0","0042","0052","030003313233","0a00","02000438000104380780","11"}){
    DataInputStream in=new DataInputStream(new ByteArrayInputStream(HexFormat.of().parseHex(hex)));
    Controls.accessible(in.readUnsignedByte(),in,input);
   }
@@ -53,6 +53,21 @@ class Test{
   test("02000001000204380780","0200fffffffffffffffe000000010000000204380780ffff0000000000000000");
   test("02000438000204380780",null);test("001a",null);test("09",null);
   test("11","11");test("00e0","0000000000e000000000000000000001000000e00000000000000000");
+  String key66="00000000004200000000000000000001000000420000000000000000";
+  test("0042",key66);
+  test("0052","00000000005200000000000000000001000000520000000000000000");
+  test("030003313233","0100000003313233");
+  test("030000",null);test("030041",null);test("0300010a",null);
+  var routed=new ByteArrayOutputStream();
+  var nav=new StringBuilder();
+  Controls.Input sink=new Controls.Input(){
+   public void key(int k){nav.append("K"+k);}
+   public void touch(int a,int x,int y,int w,int h){}
+  };
+  for(String hex:new String[]{"0003","0042","030003313233"})
+   Controls.forward(new DataInputStream(new ByteArrayInputStream(HexFormat.of().parseHex(hex))),new DataOutputStream(routed),sink);
+  if(!nav.toString().equals("K3")||!HexFormat.of().formatHex(routed.toByteArray()).equals(key66+"0100000003313233"))throw new AssertionError("unlock routing");
+  System.out.println("unlock key, text and accessibility routing passed");
   int[] rates={30,60,30,60,120,144,185};for(int q=0;q<rates.length;q++)if(!Controls.preset(q).contains("max_fps="+rates[q]+" "))throw new AssertionError();
   if(!Peer.allowed(2000,42,2000,42)||!Peer.allowed(0,42,0,42)||Peer.allowed(2000,42,2000,43)||Peer.allowed(10123,42,10123,42)||Peer.allowed(0,42,2000,42)||Peer.allowed(0,0,0,0))throw new AssertionError("peer identity");
   System.out.println("6 peer tests passed");

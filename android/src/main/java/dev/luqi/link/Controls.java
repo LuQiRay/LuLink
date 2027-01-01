@@ -11,11 +11,18 @@ final class Controls {
  static boolean forward(DataInputStream in,DataOutputStream d,Input input)throws IOException{
       return handle(in.readUnsignedByte(),in,d,input);
  }
+ static boolean navKey(int k){return k==3||k==4||k==187;}
+ static boolean key(int k){return navKey(k)||k==66||k==82||k==224;}
+ static boolean text(byte[] value){
+  if(value.length==0||value.length>64)return false;
+  for(byte c:value)if(c<32||c>126)return false;
+  return true;
+ }
  static boolean accessible(int op,DataInputStream in,Input input)throws IOException{
   if(input==null)return false;
   if(op==0){
    int key=in.readUnsignedByte();
-   if(key!=3&&key!=4&&key!=187)return false;
+   if(!navKey(key))return false;
    input.key(key);return true;
   }
   if(op!=2)return false;
@@ -33,9 +40,15 @@ final class Controls {
       if(op==17){d.writeByte(17);return true;}
       if(op==10){d.writeByte(10);d.writeBoolean(in.readBoolean());}
       else if(op==0){
-       int k=in.readUnsignedByte();if(k!=3&&k!=4&&k!=187&&k!=224)return false;
-       if(input!=null&&k!=224){input.key(k);return true;}
+       int k=in.readUnsignedByte();if(!key(k))return false;
+       if(input!=null&&navKey(k)){input.key(k);return true;}
        for(int a=0;a<2;a++){d.writeByte(0);d.writeByte(a);d.writeInt(k);d.writeLong(0);}
+      }else if(op==3){
+       int n=in.readUnsignedShort();
+       if(n==0||n>64)return false;
+       byte[] value=new byte[n];in.readFully(value);
+       if(!text(value))return false;
+       d.writeByte(1);d.writeInt(n);d.write(value);
       }else if(op==2){
        int a=in.readUnsignedByte(),x=in.readUnsignedShort(),y=in.readUnsignedShort(),w=in.readUnsignedShort(),h=in.readUnsignedShort();
        if(a>2||x>=w||y>=h||w>4096||h>4096)return false;

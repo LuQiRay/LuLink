@@ -42,6 +42,7 @@ struct Fullscreen: View {
                     Button(stats ? "隐藏帧率" : "显示帧率"){stats.toggle()}
                     Button("锁屏黑屏帮助"){unlockHelp = true}
                     Button("唤醒安卓"){link.wake()}
+                    if link.hasPassword { Button("输入密码解锁"){link.unlockNow()} }
                     Button("关闭安卓实体屏"){link.send(Data([10,0]))}
                     Button("刷新画面"){link.recoverVideo()}
                     if link.adb == nil { Button("重新连接"){link.connect()} }
@@ -113,10 +114,11 @@ struct Fullscreen: View {
         }
         .alert("锁屏时画面变黑",isPresented:$unlockHelp) {
             Button("唤醒安卓"){link.wake()}
+            if link.hasPassword { Button("输入密码解锁"){link.unlockNow()} }
             Button("已在安卓解锁，刷新画面"){link.recoverVideo()}
             Button("关闭",role:.cancel){}
         } message: {
-            Text("系统可能隐藏密码界面。请在安卓本机解锁，再刷新画面。LuLink 不会读取或保存锁屏密码。")
+            Text("系统会隐藏密码界面。可在主页保存锁屏密码后自动输入，或在此手动解锁。密码只保存在本机钥匙串，不随画面传输。")
         }
         .ignoresSafeArea().statusBarHidden(true).persistentSystemOverlays(.hidden)
         .environment(\.colorScheme,.dark)

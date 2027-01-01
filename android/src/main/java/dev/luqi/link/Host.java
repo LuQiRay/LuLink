@@ -268,7 +268,7 @@ public class Host extends Service {
        continue;
       }
       synchronized(d){
-       if(!Controls.handle(op,in,d,TouchService.active))break;
+       if(!Controls.handle(op,in,d,getSystemService(KeyguardManager.class).isKeyguardLocked()?null:TouchService.active))break;
        d.flush();
       }
      }

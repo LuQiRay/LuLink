@@ -26,6 +26,26 @@ struct Pair {
     }
 }
 
+enum LockPass {
+    static let query: [String:Any] = [kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:"dev.luqi.link",kSecAttrAccount as String:"lock-password"]
+    static func load() -> String? {
+        var q = query
+        q[kSecReturnData as String] = true
+        var r: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary,&r) == errSecSuccess, let d = r as? Data else { return nil }
+        return String(data:d,encoding:.utf8)
+    }
+    @discardableResult
+    static func save(_ value: String) -> Bool {
+        SecItemDelete(query as CFDictionary)
+        var q = query
+        q[kSecValueData as String] = Data(value.utf8)
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        return SecItemAdd(q as CFDictionary,nil) == errSecSuccess
+    }
+    static func clear() { SecItemDelete(query as CFDictionary) }
+}
+
 private final class PinResult { var error: String? }
 
 final class Link: ObservableObject {
@@ -38,6 +58,15 @@ final class Link: ObservableObject {
     @Published var profile = 1
     @Published var received = 0
     @Published var health = ""
+    @Published var hasPassword = LockPass.load() != nil
+    @Published var locked = false
+    @Published var screenOn = true
+    @Published var autoUnlock = UserDefaults.standard.bool(forKey:"autoUnlock") {
+        didSet { UserDefaults.standard.set(autoUnlock,forKey:"autoUnlock") }
+    }
+    var unlockTries = 0
+    var unlockAt = 0.0
+    var unlockWakeAt = 0.0
     var lastFrame = 0.0
     var lastPulse = 0.0
     var began = 0.0
@@ -59,7 +88,7 @@ final class Link: ObservableObject {
             fail(c,"安卓后台心跳超时")
             return
         }
-        if sleeping { health = "安卓息屏或已锁定"; return }
+        if sleeping { health = autoUnlock && hasPassword && conn != nil ? "锁屏中 · 自动输入密码" : "安卓息屏或已锁定"; return }
         if repair > 0 {
             if now-repair > 6 { fail(c,"刷新画面超时") }
             return
@@ -83,6 +112,72 @@ final class Link: ObservableObject {
             if self?.epoch == generation { self?.send(Data([17])) }
         }
     }
+    func key(_ k:UInt8) { send(Data([0,k])) }
+    func injectText(_ s:String) {
+        let b = Array(s.utf8)
+        guard Self.validSecret(s) else { return }
+        var d = Data([3,UInt8(b.count >> 8),UInt8(b.count & 255)])
+        d.append(contentsOf:b)
+        send(d)
+    }
+    private func swipeUp() {
+        guard size.width > 0, size.height > 0 else { return }
+        let w = UInt16(max(1,min(4000,size.width))), h = UInt16(max(1,min(4000,size.height)))
+        let generation = epoch
+        func packet(_ action: UInt8, _ y: CGFloat) -> Data {
+            var d = Data([2,action])
+            var x = UInt16(w/2).bigEndian
+            var p = UInt16(CGFloat(h) * y).bigEndian
+            var vw = w.bigEndian, vh = h.bigEndian
+            withUnsafeBytes(of:&x) { d.append(contentsOf:$0) }
+            withUnsafeBytes(of:&p) { d.append(contentsOf:$0) }
+            withUnsafeBytes(of:&vw) { d.append(contentsOf:$0) }
+            withUnsafeBytes(of:&vh) { d.append(contentsOf:$0) }
+            return d
+        }
+        let move = packet(2,0.55), up = packet(1,0.28)
+        send(packet(0,0.82))
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.07) { [weak self] in
+            guard let self, self.epoch == generation else { return }
+            self.send(move)
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.07) { [weak self] in
+                guard let self, self.epoch == generation else { return }
+                self.send(up)
+            }
+        }
+    }
+    private func unlockSequence(_ pw:String) {
+        let generation = epoch
+        key(82)
+        swipeUp()
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.8) { [weak self] in
+            guard let self, self.epoch == generation, self.conn == nil || self.locked else { return }
+            self.injectText(pw)
+            self.key(66)
+        }
+    }
+    func unlockNow() {
+        guard let pw = LockPass.load(), Self.validSecret(pw) else { message = "请先在主页保存锁屏密码"; return }
+        if conn != nil && !locked { message = "安卓未处于锁屏状态"; return }
+        let generation = epoch
+        key(224)
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.5) { [weak self] in
+            guard let self, self.epoch == generation else { return }
+            self.unlockSequence(pw)
+        }
+    }
+    private func checkUnlock(_ now:Double) {
+        guard autoUnlock, conn != nil, locked else { return }
+        guard let pw = LockPass.load(), Self.validSecret(pw) else { return }
+        if !screenOn {
+            if now - unlockWakeAt > 3 { unlockWakeAt = now; key(224) }
+            return
+        }
+        guard unlockTries < 2, now - unlockAt > 4 else { return }
+        unlockTries += 1
+        unlockAt = now
+        unlockSequence(pw)
+    }
     let video = Video()
     var conn: NWConnection?
     var adb: Wireless?
@@ -94,6 +189,22 @@ final class Link: ObservableObject {
         stop()
         SecItemDelete(Pair.query as CFDictionary)
         pair = nil
+    }
+    static func validSecret(_ s:String) -> Bool {
+        let b = Array(s.utf8)
+        return !b.isEmpty && b.count <= 64 && b.allSatisfy { (32...126).contains($0) }
+    }
+    @discardableResult
+    func saveSecret(_ s:String) -> Bool {
+        guard Self.validSecret(s), LockPass.save(s) else { return false }
+        hasPassword = true
+        return true
+    }
+    func clearSecret() {
+        LockPass.clear()
+        hasPassword = false
+        autoUnlock = false
+        unlockTries = 0
     }
     func scan(_ raw: String, forADB: Bool = false) {
         guard let p = Pair(raw) else { message = "无效的 LuLink 配对码"; return }
@@ -131,6 +242,9 @@ final class Link: ObservableObject {
         size = .zero
         video.reset()
         busy = false
+        unlockTries = 0
+        locked = false
+        screenOn = true
         message = "已断开"
     }
     func fail(_ c: NWConnection, _ reason: String = "对端关闭连接", retryable: Bool = true) {
@@ -248,6 +362,7 @@ final class Link: ObservableObject {
                     self.frames = 0
                     self.sampleTime = now
                     self.checkStream(now)
+                    self.checkUnlock(now)
                 }
                 let beat = Timer(timeInterval:2,repeats:true) { [weak self] _ in self?.send(Data([255])) }
                 self.timer = beat
@@ -281,12 +396,12 @@ final class Link: ObservableObject {
         }
     }
     func send(_ d: Data) {
-        if assisted && (d.first == 2 || (d.first == 0 && d.last != 224)) {
+        if assisted && (d.first == 2 || (d.first == 0 && [3,4,187].contains(d.last ?? 0))) {
             sendAux(d);return
         }
         if let adb { adb.write(d); return }
         guard let c = conn else { return }
-        if d.first == 2 || d.first == 0 { lastInput = ProcessInfo.processInfo.systemUptime }
+        if d.first == 0 || d.first == 2 || d.first == 3 { lastInput = ProcessInfo.processInfo.systemUptime }
         c.send(content:d,completion:.contentProcessed { [weak self,weak c] err in
             if let c, err != nil { self?.fail(c) }
         })
@@ -312,10 +427,13 @@ final class Link: ObservableObject {
                 lastPulse = ProcessInfo.processInfo.systemUptime
                 let flags = h[h.startIndex+7]
                 let prior = sleeping
-                sleeping = flags & 1 == 0 || flags & 2 != 0
+                screenOn = flags & 1 != 0
+                locked = flags & 2 != 0
+                sleeping = !screenOn || locked
                 lastCount = UInt32(n)
                 if sleeping { repair = 0 }
                 else if prior { lastFrame = lastPulse; health = "" }
+                if locked { checkUnlock(lastPulse) } else { unlockTries = 0 }
                 next(c)
             } else if h.first! & 128 != 0 {
                 let w = h.dropFirst(4).prefix(4).reduce(0) { $0*256+Int($1) }
